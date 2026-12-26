@@ -191,6 +191,15 @@ Rough size: 1,200 to 1,700 new or changed lines plus tests, keeping about 4,000 
 - **Test 4a pad: 3 of 3** `/say` messages sent from a Deck button press, with no simulated key. The press
   still did its normal job: B closed the chat box (which released the first message), and the character
   jumped on the other two. So outdoors and out of combat, `/say` waits for the next button press.
-- Still to do: tests 3 and 4a pad in combat, 1 in a dungeon, 5 for an hour.
+- **Test 3 in a fight outdoors: 5 of 5** whispers sent with no key press, chat never locked.
+- **Test 4a pad into a fight: not settled.** The third message was held from the start of a fight and only
+  went out about 45 s later, once the fight was over, though it was fought on the gamepad. The test
+  switched its listener on again for each message, so this time during the fight. It now listens from
+  before the fight to the end, sends 8, and records whether each press came in a fight.
+- Still to do: 4a pad in a fight again, 1 in a dungeon, 5 for an hour.
 - For stage 2: DeckChat's phone page treats the part after a hyphen as a realm. Names here have
   surnames, so whisper targets and replies need the full name.
+- Known flaw, simulated test only: `test_say_by_tapped_key` failed 2 of 7 times in the full set, then
+  passed in the next 3 full runs and 14 runs of its own. Cause not found. One suspect: the PC script
+  gives up on a tap after a single unreadable frame instead of looking again. Look into it before 4b or
+  4c is ever used.

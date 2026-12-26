@@ -221,6 +221,20 @@ class Stage1(unittest.TestCase):
         self.assertEqual(self.game.fake.jumps, 6)
         self.assertEqual(len(self.game.fake.said), 3)
 
+    def test_say_by_gamepad_button_into_a_fight(self):
+        self.start()
+        self.game.slash("4a pad")
+        for n in range(1, 9):
+            self.until(lambda: any(f"Say {n} of 8" in p for p in self.game.fake.prints.values()), 20)
+            self.game.fake.combat = n > 2
+            self.game.fake.PadButton()
+            self.game.fake.PadButton()  # a second press must not say it again
+        self.finish("4a")
+        self.assertEqual(sum(self.game.scores(name).get("ok", 0) for name in ("4a pad", "4a pad combat")), 8)
+        self.assertEqual(len(self.game.fake.said), 8)
+        presses = [e["detail"].split()[0] for e in self.log() if e.get("mode") == "pad"]
+        self.assertEqual(presses, ["calm"] * 2 + ["fighting"] * 6)
+
     def test_say_by_tapped_key(self):
         self.start("-Keys")
         for mode in "key", "bind":

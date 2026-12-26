@@ -164,6 +164,15 @@ function G.Jump()
 	G.hardware = false
 end
 
+-- A gamepad button, seen by every shown frame that listens for one.
+function G.PadButton()
+	G.hardware = true
+	for _, f in ipairs(G.frames) do
+		if f.shown and f.scripts.OnGamePadButtonDown then f.scripts.OnGamePadButtonDown(f, "PAD1") end
+	end
+	G.hardware = false
+end
+
 -- The painted cells as "x,y,r,g,b;", or nil.
 function G.Pixels()
 	for _, f in ipairs(G.frames) do

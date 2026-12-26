@@ -11,6 +11,7 @@ local held -- a /say waiting for a hardware event
 local pad -- the frame that catches a gamepad button for 4a pad
 
 local JOBS = { ["2"] = 10, ["3"] = 5, ["4a"] = 3, ["4b"] = 10, ["4c"] = 10, ["6"] = 30 }
+local PAD_JOBS = 8 -- enough to reach into a fight
 local MODES = {
 	["4a"] = { jump = true, action = true, pad = true },
 	["4b"] = { key = true, bind = true },
@@ -30,7 +31,6 @@ local function finish(result, detail)
 	local r = run
 	if not r or not r.waiting then return end
 	r.waiting, held, ns.job = nil, nil, nil
-	pad:Hide()
 	local name = r.id .. (r.mode and " " .. r.mode or "") .. (r.combat and " combat" or "")
 	local score = ns.db.scores[name] or {}
 	ns.db.scores[name] = score
@@ -45,20 +45,20 @@ end
 function nextJob()
 	local r = run
 	r.k = r.k + 1
-	if r.k > JOBS[r.id] then
+	if r.k > (r.mode == "pad" and PAD_JOBS or JOBS[r.id]) then
 		run = nil
+		pad:Hide()
 		ns.Record("E", r.id)
 		ns.Print(("Test %s finished. /ws results shows the scores."):format(r.id))
 		return
 	end
 	r.waiting, r.flips = true, 0
 	r.combat, r.lockdown = InCombatLockdown(), ns.Lockdown()
-	r.sent = nil
+	r.sent, r.press, r.since = nil, nil, GetTime()
 	ns.job = ("%s:%d.%d"):format(r.id, r.k, r.number)
 	if r.id == "4a" or r.id == "4b" then
 		held = sayText(r)
-		if r.id == "4a" then ns.Print(("Say %d of 3 is waiting for your button."):format(r.k)) end
-		if r.mode == "pad" then pad:Show() end
+		if r.id == "4a" then ns.Print(("Say %d of %d is waiting for your button."):format(r.k, r.mode == "pad" and PAD_JOBS or JOBS[r.id])) end
 	end
 	local k = r.k
 	C_Timer.After(r.id == "4a" and 60 or TIMEOUT, function()
@@ -90,6 +90,8 @@ local function release(by)
 	if not held or not run or run.mode ~= by then return end
 	local text = held
 	held = nil
+	-- What the fight and the wait were like at the press itself, not at the start.
+	run.press = ("%s after %.0fs"):format(InCombatLockdown() and "fighting" or "calm", GetTime() - run.since)
 	send(text, "SAY")
 end
 
@@ -99,7 +101,7 @@ end
 
 local function heard(text)
 	if not run or not run.waiting or ns.Sealed(text) or type(text) ~= "string" then return end
-	if run.sent and text == run.sent then finish("ok") end
+	if run.sent and text == run.sent then finish("ok", run.press) end
 	-- For 4c and 6 the PC types it, so the add-on never sent anything itself.
 	if run and run.waiting and (run.id == "4c" or run.id == "6") and text == sayText(run) then finish("ok") end
 end
@@ -158,10 +160,7 @@ pad:Hide()
 pad:SetAllPoints(UIParent)
 pad:EnableGamePadButton(true)
 pad:SetPropagateKeyboardInput(true)
-pad:SetScript("OnGamePadButtonDown", function(self)
-	self:Hide()
-	release("pad")
-end)
+pad:SetScript("OnGamePadButtonDown", function() release("pad") end)
 
 local keys = CreateFrame("Frame", nil, UIParent)
 keys:Hide()
@@ -285,6 +284,7 @@ function Test.Run(id, mode)
 	if mode == "jump" then hook("JumpOrAscendStart", "jump") end
 	if mode == "action" then hook("UseAction", "action") end
 	keys:SetShown(mode == "key")
+	pad:SetShown(mode == "pad") -- listens for the whole test: starting to in a fight seems not to work
 	number = number + 1
 	run = { id = id, mode = MODES[id] and mode or nil, k = 0, number = number }
 	ns.Print(("Test %s starts."):format(id))
