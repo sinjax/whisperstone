@@ -200,6 +200,10 @@ Rough size: 1,200 to 1,700 new or changed lines plus tests, keeping about 4,000 
 - For stage 2: DeckChat's phone page treats the part after a hyphen as a realm. Names here have
   surnames, so whisper targets and replies need the full name.
 - Known flaw, simulated test only: `test_say_by_tapped_key` failed 2 of 7 times in the full set, then
-  passed in the next 3 full runs and 14 runs of its own. Cause not found. One suspect: the PC script
-  gives up on a tap after a single unreadable frame instead of looking again. Look into it before 4b or
-  4c is ever used.
+  passed in the next 3 full runs. Of 14 runs of its own, 11 passed and 3 (of ten at once) had not
+  finished after 30 s, against the usual 14 s. Cause not found. One suspect: the PC script gives up on
+  a tap after a single unreadable frame. Look into it before 4b or 4c is ever used.
+- **Never run these tests while the game is open.** At 15:29:32 the 30 s limit cut those 3 runs off, and
+  Battle.net and the game were ended in the same second. Very likely cause: Git Bash's `timeout` ends a
+  program with its children, found by parent process number. Battle.net's own parent was long gone, and
+  Windows had probably given its number to one of the many processes the tests start.
