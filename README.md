@@ -13,12 +13,11 @@ With Go and Node installed, build it, then install with the game closed:
 ```
 cd phone && npm ci && npm run build && cd ..
 cp -r phone/dist/* companion/internal/server/web/
-cd companion && go build -o whisperstone.exe ./cmd/whisperstone
-whisperstone.exe install ..\addon\Whisperstone
-whisperstone.exe run
+cd companion && go build -o whisperstone.exe ./cmd/whisperstone && cd ..
+powershell -ExecutionPolicy Bypass -File tools\install.ps1
 ```
 
-The program must run on the desktop the game is on. It answers only on the PC itself, so give your phone a private way in with HTTPS, such as Tailscale Serve, and put that address in `%LOCALAPPDATA%\Whisperstone\config.json` as `url`. Then start the game and type `/ws start`, and `/ws pair` to show the code to scan.
+The script also starts the program each time you sign in to Windows. The program answers only on the PC itself, so give your phone a private way in with HTTPS, such as Tailscale Serve, and put that address in `%LOCALAPPDATA%\Whisperstone\config.json` as `url`. Then start the game and type `/ws start`, and `/ws pair` to show the code to scan.
 
 ---
 
