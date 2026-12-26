@@ -82,11 +82,11 @@ the real add-on, with a small script standing in for the helper. The phone is no
 
 ### What gets built
 
-`addon/Whisperstone/`, renamed from `addon/DeckChat/` with its history:
+`addon/Whisperstone/`, beside `addon/DeckChat/`, which stays working until stage 2 replaces it:
 
 | File | Job |
 |---|---|
-| `Whisperstone.lua` | Start-up, `/ws` commands. The log toggling and the code that opens the chat box are removed |
+| `Whisperstone.lua` | Start-up, `/ws` commands. No chat log, and nothing that touches the chat box |
 | `Codec.lua` | wow-ai's block encoder |
 | `Strip.lua` | Paints the blocks. Repeats recent lines, each with a sequence number |
 | `Letters.lua` | Watches the doorbell and loads the next letter |
@@ -96,7 +96,7 @@ the real add-on, with a small script standing in for the helper. The phone is no
 
 | File | Job |
 |---|---|
-| `install.ps1` | Copies the add-on, 20 letter folders and 20 silent sounds into the game's add-on folder. Refuses while the game runs |
+| `install.ps1` | Copies the add-on, 40 letter folders and 40 silent sounds into the game's add-on folder. Refuses while the game runs |
 | `probe.ps1` | Reads the blocks, writes letters and records scores. Presses a key only for tests 4b, 4c and 6, and asks first |
 | `uninstall.ps1` | Removes exactly what `install.ps1` added |
 
@@ -110,15 +110,20 @@ somewhere quiet.
 | # | Question | How | Pass |
 |---|---|---|---|
 | 1 | Where is chat locked? | `/ws lock` records the state in a city, open-world combat, a dungeon entrance, trash, a boss | A clear answer for each place |
-| 2 | Do letters arrive? | 10 letters, standing and in combat | 10 of 10, each within 2 s, correct text |
-| 3 | Does a whisper send with no key press? | 5 letters become whispers to self, standing and in combat | All 10 arrive, no "blocked" message |
-| 4a | Does a gamepad button release a `/say`? | The add-on holds it. Press a face button, a trigger, a stick click | It goes out **and** the button still does its normal job |
-| 4b | Does one tapped key release it? | The script taps Ctrl+Alt+Shift+F12, 10 times, while moving | 10 of 10, no display flicker, no lost button or movement |
-| 4c | Does paste and Enter work? | `OPENCHAT` chord, paste, Enter, 10 times, while moving | 10 of 10, movement continues |
+| 2 | Do letters arrive? | 10 letters, once standing and once in combat | All 20, each within 2 s, correct text |
+| 3 | Does a whisper send with no key press? | 5 letters become whispers to self, once standing and once in combat | All 10 arrive, no "blocked" message |
+| 4a | Does a gamepad button release a `/say`? | The add-on holds it and watches the game's own jump (`jump`) or action button (`action`) function. Last choice: catch the button itself (`pad`) | It goes out **and** the button still does its normal job |
+| 4b | Does one tapped key release it? | The script taps Ctrl+Alt+Shift+F12, 10 times, while moving. Heard as a key (`key`) or a binding (`bind`) | 10 of 10, no display flicker, no lost button or movement |
+| 4c | Does paste and Enter work? | `OPENCHAT` chord, paste, Enter, 10 times, while moving. Each step waits for the game to report that its chat box has the keyboard | 10 of 10, movement continues |
 | 5 | Do the blocks survive real play? | One hour of numbered lines while streaming, at the player's normal display settings | At least 99.9% decoded, every loss noticed |
 | 6 | Is paste and Enter safe? | 30 sends, some with chat or mail already open, some in a dungeon | Nothing in the wrong place. Unsafe moments refused |
 
 Tests 1 to 3 come first, since they decide the most. Test 6 runs only if 4c works.
+
+In lockdown the add-on can't read its own line back, so 4c and 6 score "unconfirmed" there and the
+player checks by eye. The tests send on a timer once started, which the real tool never will.
+
+How to run them: [tools/stage1/README.md](../tools/stage1/README.md).
 
 ### What each result means
 
