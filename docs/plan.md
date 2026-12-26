@@ -1,0 +1,172 @@
+# Whisperstone: the plan
+
+Read and send World of Warcraft: Forever chat from a phone, while the game runs on a Windows PC
+and is streamed to a handheld.
+
+Written 2026-12-26, before any Whisperstone code. Later findings go under [Results](#results) with
+a date. The plan above them is changed only by a commit that says why.
+
+## What we want
+
+- Send `/say` and `/whisper` from the phone's own keyboard, mid-game. Party and guild too.
+- See incoming chat on the phone, and reply to the right person with one tap.
+- Never interrupt the character, or as little as possible.
+
+The player uses the game's native gamepad mode: the handheld arrives at the PC as a virtual Xbox
+360 pad through a Moonlight client. There are almost no real keyboard presses. That matters for
+`/say`, below.
+
+Not wanted: guild chat through Discord (it carries no whispers, and we found nothing for say),
+auto-replies, AI text, or anything that plays the game.
+
+## Where we start
+
+Whisperstone is a fork of [DeckChat](https://github.com/stevenpetroff/steamdeckforever) (MIT). It
+is the same idea for a game running on Linux on the Steam Deck itself.
+
+| Part of DeckChat | What happens to it |
+|---|---|
+| Phone page, server, hub, pairing | Keep, with small edits |
+| Reading chat: toggles chat logging and tails `WoWChatLog.txt` | Replace. Others measured the file being written in 48 KB blocks, with the toggle doing nothing |
+| Sending: opens the chat box from Lua, then paste and Enter | Replace. Add-on code that touches the chat box has been reported to block typed chat in fights |
+| Linux keyboard, clipboard, window focus, installer | Replace with Windows versions |
+
+Two pieces come from [wow-ai](https://github.com/chelinho139/wow-ai) (MIT, read at `6a2f24f`). Its
+licence notice comes with them:
+
+- **Coloured blocks, out of the game.** The add-on paints text as squares whose red, green and blue
+  are each fully on or off, with a checksum. A program on the PC reads them off the screen.
+- **Letters, into the game.** Load-on-demand add-on folders exist before the game starts. A program
+  rewrites the Lua file in one, then puts back a silent sound file as a doorbell. The add-on sees
+  that the sound can play, loads the folder and has the text. No key is pressed.
+
+[TypeWhisper](https://github.com/TypeWhisper/typewhisper-wow) (add-on MIT) is the model for
+dungeons: bind a chord to Blizzard's own `OPENCHAT`, then paste and Enter. The add-on never touches
+the chat box.
+
+## What the game allows
+
+Forever 1.60.1 has the same chat API as current retail, including chat lockdown.
+
+| Chat | Open world | In lockdown |
+|---|---|---|
+| Read | Yes, as text | No. The text and sender are sealed from add-ons |
+| Whisper, party, guild | Should send with no key press (**test 3**) | Not from an add-on |
+| Say, yell | Needs a hardware event, such as a key press (**test 4**) | Not from an add-on |
+
+Lockdown covers boss fights, keystone runs and PvP matches. Blizzard's API text for this build also
+says dungeon and raid maps. **Test 1** settles it.
+
+## Rules
+
+1. One message a person typed makes one message in game. No timers, retries or automatic text.
+2. Chat only. It never moves, casts, targets or trades. The phone picks a channel from a list, and
+   other slash commands are refused.
+3. If it isn't sure a message went out, it says so and asks. It never sends twice by itself.
+4. Letters carry text as hex, so a message can never run as Lua.
+5. Incoming chat is always handled as plain text, never as markup.
+6. Other people's chat is kept in memory only and never logged.
+7. No memory reading, injection, drivers or network interception, and no attempt to hide.
+
+**Account risk.** Blizzard has approved nothing like this. Its licence (section 1.C) is broad enough
+to cover it, and support staff say they can't approve any program. We found no confirmed ban for
+relaying human-typed chat, but such tools are only weeks old. Simulated keys are the riskier part,
+so tests 4b, 4c and 6 are optional and each needs its own go-ahead at the keyboard.
+
+---
+
+## Stage 1: the test program
+
+It answers the questions the design hangs on, before anything is ported. It is the first version of
+the real add-on, with a small script standing in for the helper. The phone is not involved.
+
+### What gets built
+
+`addon/Whisperstone/`, renamed from `addon/DeckChat/` with its history:
+
+| File | Job |
+|---|---|
+| `Whisperstone.lua` | Start-up, `/ws` commands. The log toggling and the code that opens the chat box are removed |
+| `Codec.lua` | wow-ai's block encoder |
+| `Strip.lua` | Paints the blocks. Repeats recent lines, each with a sequence number |
+| `Letters.lua` | Watches the doorbell and loads the next letter |
+| `Test.lua` | Runs the tests and keeps the scores |
+
+`tools/stage1/`, PowerShell, run by the player in a normal window:
+
+| File | Job |
+|---|---|
+| `install.ps1` | Copies the add-on, 20 letter folders and 20 silent sounds into the game's add-on folder. Refuses while the game runs |
+| `probe.ps1` | Reads the blocks, writes letters and records scores. Presses a key only for tests 4b, 4c and 6, and asks first |
+| `uninstall.ps1` | Removes exactly what `install.ps1` added |
+
+Results are counts, times, versions and yes/no. No chat text or character names are recorded.
+
+### The tests
+
+Whispers go to the player's own character, so nobody else is bothered. `/say` tests belong
+somewhere quiet.
+
+| # | Question | How | Pass |
+|---|---|---|---|
+| 1 | Where is chat locked? | `/ws lock` records the state in a city, open-world combat, a dungeon entrance, trash, a boss | A clear answer for each place |
+| 2 | Do letters arrive? | 10 letters, standing and in combat | 10 of 10, each within 2 s, correct text |
+| 3 | Does a whisper send with no key press? | 5 letters become whispers to self, standing and in combat | All 10 arrive, no "blocked" message |
+| 4a | Does a gamepad button release a `/say`? | The add-on holds it. Press a face button, a trigger, a stick click | It goes out **and** the button still does its normal job |
+| 4b | Does one tapped key release it? | The script taps Ctrl+Alt+Shift+F12, 10 times, while moving | 10 of 10, no display flicker, no lost button or movement |
+| 4c | Does paste and Enter work? | `OPENCHAT` chord, paste, Enter, 10 times, while moving | 10 of 10, movement continues |
+| 5 | Do the blocks survive real play? | One hour of numbered lines while streaming, at the player's normal display settings | At least 99.9% decoded, every loss noticed |
+| 6 | Is paste and Enter safe? | 30 sends, some with chat or mail already open, some in a dungeon | Nothing in the wrong place. Unsafe moments refused |
+
+Tests 1 to 3 come first, since they decide the most. Test 6 runs only if 4c works.
+
+### What each result means
+
+| Result | Then |
+|---|---|
+| 2 and 3 pass | Whispers, party and guild go by letter, with no simulated keys |
+| 2 or 3 fails | They use paste and Enter |
+| 4a passes | `/say` waits for the next button press. No simulated keys in the open world |
+| 4a fails, 4b passes | `/say` uses one tapped key |
+| 4a and 4b fail | `/say` uses paste and Enter |
+| 5 fails | The phone shows a live picture of the chat pane instead of text |
+| 4c or 6 fails | No sending in lockdown. Dungeons are read-only |
+| 3, 4b and 4c all fail | Stop. There is no acceptable way to send |
+
+---
+
+## Later stages
+
+Each starts only when the one before has results written below.
+
+**Stage 2: usable in the open world.** Port the helper to Windows, in Go like the rest of DeckChat:
+screen reader, letter writer, focus and clipboard. Connect the phone page. Messages show queued,
+sent and seen in game, where "seen" means our own line came back through the blocks. Unsent messages
+expire after about a minute. Replies are tied to a person. DeckChat only answers plain local
+addresses, so reaching it over a private network with HTTPS needs a change to its address checks.
+
+**Stage 3: dungeons.** The page switches to a live picture of the chat pane when lockdown starts.
+Sending is by paste and Enter, only when the game is in front, no key is held and no text box is
+open.
+
+**Stage 4: comfort.** Notifications for whispers, one-tap phrases, Trade and General. A native
+Android app only if notifications from the web page disappoint.
+
+Rough size: 1,200 to 1,700 new or changed lines plus tests, keeping about 4,000 of DeckChat's.
+
+## Sources
+
+- [Blizzard's interface code for Forever](https://github.com/Gethe/wow-ui-source/tree/forever): chat events and lockdown. Read directly
+- [Forever API notes](https://warcraft.wiki.gg/wiki/Patch_1.60.1/API_changes/notes): the retail add-on limits apply
+- [SendChatMessage](https://warcraft.wiki.gg/wiki/API_C_ChatInfo.SendChatMessage): which chat needs a hardware event
+- [wow-ai `signals.js`](https://github.com/chelinho139/wow-ai/blob/main/bridge/signals.js): the doorbell, reported as measured on Windows Forever
+- [FriendlyForever's notes](https://github.com/CKozanecki/FriendlyForever/blob/main/docs/forever-facts.md): a held `/say` released by a keyboard key
+- [MessageQueue](https://github.com/LenweSaralonde/MessageQueue): releases on a gamepad button, but swallows the press
+- [Deadly Boss Mods 2305](https://github.com/DeadlyBossMods/DeadlyBossMods/pull/2305): says add-on chat is blocked on Forever, which test 3 checks
+- [WhatsAHanzi 12](https://github.com/ParogDev/WhatsAHanzi/pull/12): the 48 KB chat log blocks
+- [wowlua 260](https://github.com/DomenikIrrgang/wowlua/issues/260): an add-on opening chat blocked typed messages
+- [Blizzard's licence agreement](https://www.blizzard.com/en-us/legal/fba4d00f-c7e4-4883-b8b9-1b4500a402ea/blizzard-end-user-license-agreement)
+
+## Results
+
+None yet.
