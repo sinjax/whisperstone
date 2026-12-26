@@ -184,5 +184,9 @@ Rough size: 1,200 to 1,700 new or changed lines plus tests, keeping about 4,000 
   alone. A whisper needs both, joined by `CHARACTERNAME_SURNAME_SEPARATOR`, as Blizzard's own code
   does. The add-on was not reported as blocked, but whether a whisper sends is still to be shown.
   Fixed; to be run again.
+- **Test 3, second run, with the full name: 5 of 5** whispers sent with no key press.
+- **Test 4a jump: 0 of 3, blocked each time.** The add-on saw each jump, but a hook on the game's jump
+  function does not count as the player's press. `action` works the same way, so it will probably fail too.
+  `pad` is next, now asking the game to pass the press on as well.
 - For stage 2: DeckChat's phone page treats the part after a hyphen as a realm. Names here have
   surnames, so whisper targets and replies need the full name.

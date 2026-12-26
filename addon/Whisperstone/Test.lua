@@ -152,11 +152,12 @@ local function hook(func, by)
 	hooksecurefunc(func, function() release(by) end)
 end
 
--- This one takes the press for itself, so it is the last choice.
+-- This one may take the press for itself: test 4a pad shows if passing it on works.
 pad = CreateFrame("Frame", nil, UIParent)
 pad:Hide()
 pad:SetAllPoints(UIParent)
 pad:EnableGamePadButton(true)
+pad:SetPropagateKeyboardInput(true)
 pad:SetScript("OnGamePadButtonDown", function(self)
 	self:Hide()
 	release("pad")
