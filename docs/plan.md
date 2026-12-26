@@ -174,4 +174,15 @@ Rough size: 1,200 to 1,700 new or changed lines plus tests, keeping about 4,000 
 
 ## Results
 
-None yet.
+### 2026-12-26, WoW Forever 1.60.1, out of combat
+
+- **Out of the game works.** The PC found the blocks on the real screen and read them.
+- **Test 2, standing still: 10 of 10** letters arrived with the right text, in 80 to 337 ms (248 ms on
+  average), with no key press and no reload.
+- **Test 3, first run: 0 of 5, a fault in the test.** The game answered "no player found". `UnitName`
+  gives the first name and the surname separately here, and the test whispered to the first name
+  alone. A whisper needs both, joined by `CHARACTERNAME_SURNAME_SEPARATOR`, as Blizzard's own code
+  does. The add-on was not reported as blocked, but whether a whisper sends is still to be shown.
+  Fixed; to be run again.
+- For stage 2: DeckChat's phone page treats the part after a hyphen as a realm. Names here have
+  surnames, so whisper targets and replies need the full name.

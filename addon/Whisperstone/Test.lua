@@ -71,6 +71,14 @@ function nextJob()
 	end)
 end
 
+-- WoW Forever characters have a surname, which UnitName gives separately. A
+-- whisper to the first name alone finds nobody, so join them as Blizzard does.
+local function ownName()
+	local first, surname = UnitName("player")
+	if not surname or surname == "" then return first end
+	return first .. Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR .. surname
+end
+
 local function send(text, kind, target)
 	run.sent = text
 	local ok, err = pcall(C_ChatInfo.SendChatMessage, text, kind, nil, target)
@@ -98,6 +106,13 @@ end
 ns.On("CHAT_MSG_SAY", heard)
 ns.On("CHAT_MSG_WHISPER_INFORM", heard)
 
+-- The game's answer to a whisper when the name is wrong.
+ns.On("CHAT_MSG_SYSTEM", function(text)
+	if not run or not run.waiting or run.id ~= "3" or not run.sent then return end
+	if ns.Sealed(text) or type(text) ~= "string" then return end
+	if text:lower() == ERR_CHAT_PLAYER_NOT_FOUND_S:format(ownName()):lower() then finish("noplayer") end
+end)
+
 local function blocked(addon, func)
 	if addon == "Whisperstone" then finish("blocked", func) end
 end
@@ -121,7 +136,7 @@ function Test.OnLetter(n, text)
 		if ns.Lockdown() then
 			finish("lockdown")
 		else
-			send(text, "WHISPER", (UnitName("player")))
+			send(text, "WHISPER", ownName())
 		end
 	end
 end

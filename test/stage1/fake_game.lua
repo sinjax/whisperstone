@@ -1,7 +1,7 @@
 -- Just enough of the game to run the add-on outside it. test_stage1.py supplies
 -- `host` (time and files) and drives it. Client rules here follow docs/plan.md.
 local G = { frames = {}, timers = {}, events = {}, said = {}, whispered = {}, prints = {}, bindings = {},
-	lockdown = false, combat = false, hardware = false, focus = nil, played = {}, loaded = {} }
+	lockdown = false, combat = false, hardware = false, focus = nil, online = "Test_Person", played = {}, loaded = {} }
 FAKE = G
 
 local Frame = {}
@@ -41,7 +41,10 @@ GetBuildInfo = function() return "1.60.1", "71619", "x", 16001 end
 GetPhysicalScreenSize = function() return 2560, 1600 end
 InCombatLockdown = function() return G.combat end
 IsInInstance = function() return G.lockdown, G.lockdown and "party" or "none" end
-UnitName = function() return "Test Person" end
+-- As in WoW Forever: the surname comes separately, and a whisper needs both names.
+UnitName = function() return "Test", "Person" end
+Constants = { CharacterNameSeparatorConsts = { CHARACTERNAME_SURNAME_SEPARATOR = "_" } }
+ERR_CHAT_PLAYER_NOT_FOUND_S = "No player named '%s' is currently playing."
 GetCurrentKeyBoardFocus = function() return G.focus end
 SetOverrideBinding = function(_, _, key, action) assert(not G.combat); G.bindings[key] = action end
 SetOverrideBindingClick = function(_, _, key, button) assert(not G.combat); G.bindings[key] = button end
@@ -101,8 +104,11 @@ function C_ChatInfo.SendChatMessage(text, kind, _, target)
 		G.Fire("ADDON_ACTION_BLOCKED", "Whisperstone", "SendChatMessage")
 	elseif kind == "SAY" then
 		G.Say(text)
+	elseif target ~= G.online then
+		assert(kind == "WHISPER")
+		G.Fire("CHAT_MSG_SYSTEM", ERR_CHAT_PLAYER_NOT_FOUND_S:format(target))
 	else
-		assert(kind == "WHISPER" and target == "Test Person")
+		assert(kind == "WHISPER")
 		table.insert(G.whispered, text)
 		G.Fire("CHAT_MSG_WHISPER_INFORM", text, target)
 	end

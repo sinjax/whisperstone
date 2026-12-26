@@ -201,6 +201,13 @@ class Stage1(unittest.TestCase):
         self.game.slash("3")
         self.until(lambda: self.game.scores("3") == {"ok": 10}, 30)
 
+    def test_whisper_to_a_name_the_game_cannot_find(self):
+        self.start()
+        self.game.fake.online = "Somebody_Else"
+        self.game.slash("3")
+        self.finish("3")
+        self.assertEqual(self.game.scores("3"), {"noplayer": 5})
+
     def test_say_by_jumping_still_jumps(self):
         self.start()
         self.game.slash("4a jump")
