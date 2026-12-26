@@ -221,6 +221,8 @@ Rough size: 1,200 to 1,700 new or changed lines plus tests, keeping about 4,000 
 
 - **First features, as the owner asked:** party chat, and a list of 58 of the game's own emotes, beside
   say, whisper, guild, raid and yell. Every emote name was checked against Blizzard's list.
+- **Tested against a pretend game:** 86 page tests, the program's own, and 11 end to end, all pass. The owner agreed
+  to running them with the game open; nothing starts a tree of processes or is cut off any more.
 - **Party, whisper, guild, raid and emotes are sent at once; say and yell wait for a button press.**
   Party and emotes have not been tried in the real game yet. If the game blocks one without a press,
   the add-on holds it for the next button by itself.

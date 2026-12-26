@@ -98,11 +98,7 @@ export function formatSegments(msg: Message): Segment[] {
         ? [{ text: 'To ', role: 'sep' }, nameSeg, { text: ': ', role: 'sep' }, text]
         : [nameSeg, { text: ' whispers: ', role: 'sep' }, text];
     case 'emote':
-      // Emotes read as plain text ("Jaina waves."); add the name only when
-      // the log line didn't already start with it.
-      return msg.text.startsWith(msg.sender!)
-        ? [text]
-        : [{ text: `${name} `, role: 'sep' }, text];
+      return [text]; // the add-on sends whole sentences: "Jaina waves."
     case 'channel':
       return [
         { text: `[${msg.channel_name || 'Channel'}] `, role: 'channel' },

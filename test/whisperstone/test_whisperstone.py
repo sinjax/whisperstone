@@ -22,6 +22,7 @@ import unittest
 
 import lupa.lua51
 from PIL import Image
+from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -107,7 +108,7 @@ class Game:
 class Phone:
     def __init__(self, port, secret):
         self.key = bytes.fromhex(secret)
-        self.ws = connect(f"ws://127.0.0.1:{port}/ws", origin=f"http://127.0.0.1:{port}")
+        self.ws = connect(f"ws://127.0.0.1:{port}/ws", origin=f"http://127.0.0.1:{port}", legacy=True)
         self.nonce = json.loads(self.ws.recv(5))["nonce"]
         self.ws.send(json.dumps({"type": "auth", "mac": self.mac("auth|" + self.nonce)}))
         self.results, self.messages, self.status, self.count = {}, [], {}, 0
@@ -147,6 +148,7 @@ class Whisperstone(unittest.TestCase):
         self.addons, self.data = base / "AddOns", base / "data"
         (self.addons / "SomebodyElse").mkdir(parents=True)
         self.data.mkdir()
+        (self.data / "run.out").touch()
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
@@ -205,6 +207,13 @@ class Whisperstone(unittest.TestCase):
                 self.phone.poll()
             time.sleep(0.02)
 
+    def quit(self):
+        try:
+            (self.data / "game.txt").unlink()
+            return True
+        except PermissionError:
+            return False  # being read just now
+
     def result(self, id, *want):
         self.until(lambda: self.phone.results.get(id) == list(want))
 
@@ -223,6 +232,8 @@ class Whisperstone(unittest.TestCase):
         self.until(lambda: len(self.phone.messages) == 4)
         self.assertEqual([m["channel"] for m in self.phone.messages], ["party", "whisper", "guild", "emote"])
         self.assertTrue(self.phone.messages[1]["outgoing"])
+        self.game.fake.Hear("CHAT_MSG_EMOTE", "grins.", "Other Person")
+        self.until(lambda: self.phone.messages[-1]["text"] == "Other Person grins.")
 
     def test_say_waits_for_a_button_and_each_press_says_one(self):
         self.start()
@@ -311,7 +322,7 @@ class Whisperstone(unittest.TestCase):
         held = self.phone.act("SAY", "x")
         self.result(held, "held")
         self.assertIn("quit World of Warcraft", self.command("uninstall", fails=True))
-        (self.data / "game.txt").unlink()
+        self.until(self.quit)
         self.result(held, "held", "no_game")
         self.until(lambda: self.phone.status["game"] == "off")
         self.assertEqual(len(list((self.addons / "Whisperstone/bells").iterdir())), 300)
@@ -338,9 +349,9 @@ class Whisperstone(unittest.TestCase):
         self.assertIsNotNone(self.game.lua.globals().WhisperstonePairFrame)
         self.assertIsNone(self.game.lua.globals().DeckChatPairing)
         self.command("unpair")
-        with self.assertRaises(Exception):  # the old phone is put out
+        with self.assertRaises(ConnectionClosed) as gone:  # the old phone is put out
             self.until(lambda: False, 10)
-        self.assertEqual(self.phone.ws.close_code, 1008)
+        self.assertEqual(gone.exception.rcvd.code, 1008)
 
     def test_a_letter_from_another_session_is_never_used(self):
         self.start()

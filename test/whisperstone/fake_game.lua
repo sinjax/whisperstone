@@ -16,6 +16,7 @@ local function object(kind, name)
 end
 function Frame.SetScript(f, name, fn) f.scripts[name] = fn end
 function Frame.RegisterEvent(f, event) f.events[event] = true end
+function Frame.SetFrameStrata(f, strata) f.strata = strata end
 function Frame.Show(f) f.shown = true end
 function Frame.Hide(f) f.shown = false end
 function Frame.SetShown(f, on) f.shown = on and true or false end
@@ -26,6 +27,7 @@ function Frame.CreateTexture(f)
 	table.insert(f.textures, t)
 	return t
 end
+function Frame.CreateFontString() return object("FontString") end
 function CreateFrame(kind, name)
 	local f = object(kind, name)
 	table.insert(G.frames, f)
@@ -148,7 +150,7 @@ end
 -- The painted cells as "x,y,r,g,b;", or nil.
 function G.Pixels()
 	for _, f in ipairs(G.frames) do
-		if f.textures[1] and f.shown then
+		if f.textures[1] and f.shown and f.strata == "TOOLTIP" then
 			local out = {}
 			for _, t in ipairs(f.textures) do
 				if t.shown and t.color then

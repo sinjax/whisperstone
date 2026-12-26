@@ -73,6 +73,8 @@ for event, channel in pairs(CHANNELS) do
 		local out = event == "CHAT_MSG_WHISPER_INFORM"
 		if ECHO[event] and (out or mine(guid)) then echoed(ECHO[event]) end
 		if ns.Sealed(text) or ns.Sealed(sender) or type(text) ~= "string" then return end
+		-- "/e grins" comes as "grins"; the game's own emotes come as whole sentences.
+		if event == "CHAT_MSG_EMOTE" then text = (sender or "") .. " " .. text end
 		ns.Record("M", channel, out and "1" or "0", (plain(sender or ""):gsub("|", "/")), plain(text))
 	end)
 end

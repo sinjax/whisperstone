@@ -1,7 +1,7 @@
 // R16: the page loads every asset from the Deck. No absolute http(s) URLs may
 // appear in shipped source (license text excepted).
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -37,8 +37,8 @@ describe('local only (R16)', () => {
 
   it('the scanner flags absolute URLs', () => {
     const tmp = resolve(root, 'node_modules/.cache/check-local-fixture');
-    execFileSync('mkdir', ['-p', tmp]);
-    execFileSync('sh', ['-c', `printf 'x="https://cdn.example/f.woff2"' > ${tmp}/a.js`]);
+    mkdirSync(tmp, { recursive: true });
+    writeFileSync(join(tmp, 'a.js'), 'x="https://cdn.example/f.woff2"');
     let failed = false;
     try {
       execFileSync('node', [resolve(root, 'scripts/check-local.mjs'), tmp], { stdio: 'pipe' });
