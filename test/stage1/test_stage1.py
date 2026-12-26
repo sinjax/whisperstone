@@ -232,8 +232,9 @@ class Stage1(unittest.TestCase):
         self.finish("4a")
         self.assertEqual(sum(self.game.scores(name).get("ok", 0) for name in ("4a pad", "4a pad combat")), 8)
         self.assertEqual(len(self.game.fake.said), 8)
-        presses = [e["detail"].split()[0] for e in self.log() if e.get("mode") == "pad"]
-        self.assertEqual(presses, ["calm"] * 2 + ["fighting"] * 6)
+        presses = [e["detail"].split() for e in self.log() if e.get("mode") == "pad"]
+        self.assertEqual([p[0] for p in presses], ["calm"] * 2 + ["fighting"] * 6)
+        self.assertEqual({p[-1] for p in presses}, {"PAD1"})
 
     def test_say_by_tapped_key(self):
         self.start("-Keys")

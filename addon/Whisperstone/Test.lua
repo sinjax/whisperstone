@@ -86,12 +86,12 @@ local function send(text, kind, target)
 end
 
 -- Called from inside a button or key press.
-local function release(by)
+local function release(by, button)
 	if not held or not run or run.mode ~= by then return end
 	local text = held
 	held = nil
 	-- What the fight and the wait were like at the press itself, not at the start.
-	run.press = ("%s after %.0fs"):format(InCombatLockdown() and "fighting" or "calm", GetTime() - run.since)
+	run.press = ("%s after %.0fs %s"):format(InCombatLockdown() and "fighting" or "calm", GetTime() - run.since, button or "")
 	send(text, "SAY")
 end
 
@@ -160,7 +160,9 @@ pad:Hide()
 pad:SetAllPoints(UIParent)
 pad:EnableGamePadButton(true)
 pad:SetPropagateKeyboardInput(true)
-pad:SetScript("OnGamePadButtonDown", function() release("pad") end)
+-- Topmost, to hear a button before the game's own controller bars can keep it.
+pad:SetFrameStrata("TOOLTIP")
+pad:SetScript("OnGamePadButtonDown", function(_, button) release("pad", button) end)
 
 local keys = CreateFrame("Frame", nil, UIParent)
 keys:Hide()
