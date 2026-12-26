@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: Whisperstone
+## Notes: Stage 1 test program: chat between the game and a phone.
+## Version: 0.1.0
+## SavedVariables: WhisperstoneDB
+
+Codec.lua
+Whisperstone.lua
+Strip.lua
+Letters.lua
+Test.lua

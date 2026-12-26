@@ -13,11 +13,16 @@ globals = {
 	"BINDING_NAME_DECKCHAT_PASTE_GUARD",
 	"BINDING_NAME_DECKCHAT_BLOCK",
 	"SLASH_DECKCHAT1",
+	"SLASH_WHISPERSTONE1",
+	"SLASH_WHISPERSTONE2",
+	"Whisperstone_Letter", -- set by a letter, read and cleared by Letters.lua
+	"WhisperstoneDB",
 	"SlashCmdList",
 }
 
 -- WoW API used by the add-on.
 read_globals = {
+	"C_AddOns",
 	"C_ChatInfo",
 	"C_Timer",
 	"ChatEdit_GetActiveWindow",
@@ -28,16 +33,28 @@ read_globals = {
 	"CreateFrame",
 	"DEFAULT_CHAT_FRAME",
 	"DeckChatPairing", -- from Pairing.lua, written by the deckchat service
+	"GetBuildInfo",
+	"GetCurrentKeyBoardFocus",
+	"GetPhysicalScreenSize",
+	"GetTime",
+	"hooksecurefunc",
 	"InCombatLockdown",
 	"IsAltKeyDown",
 	"IsControlKeyDown",
+	"IsInInstance",
 	"IsShiftKeyDown",
+	"issecretvalue",
 	"LAST_ACTIVE_CHAT_EDIT_BOX",
 	"LoggingChat",
 	"NUM_CHAT_WINDOWS",
+	"PlaySoundFile",
 	"SetOverrideBinding",
+	"SetOverrideBindingClick",
+	"StopSound",
 	"UIParent",
 	"UISpecialFrames",
 	"strtrim",
+	"time",
 	"tinsert",
+	"UnitName",
 }
