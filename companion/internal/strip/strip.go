@@ -8,12 +8,13 @@ import (
 	"strings"
 )
 
-// The painted area, in pixels of the game's own window.
 const (
-	cell, perRow, rows = 4, 200, 12
+	perRow, rows = 200, 12
+	largest      = 4 // pixels per block; /ws size
 
-	Width  = cell * perRow
-	Height = cell * rows
+	// Width and Height are the most that is ever painted, in pixels of the game's own window.
+	Width  = largest * perRow
+	Height = largest * rows
 )
 
 // ErrNone means there is no strip in the picture at all.
@@ -22,8 +23,18 @@ var ErrNone = errors.New("no strip")
 // ErrDamaged means there is one, but it did not come through whole.
 var ErrDamaged = errors.New("damaged strip")
 
-// Decode reads the payload. pixel returns the colour at a position.
+// Decode reads the payload, whatever size the blocks are. pixel returns the colour at a
+// position.
 func Decode(pixel func(x, y int) (r, g, b byte)) (string, error) {
+	for _, cell := range []int{2, 1, largest} {
+		if payload, err := decode(pixel, cell); err != ErrNone {
+			return payload, err
+		}
+	}
+	return "", ErrNone
+}
+
+func decode(pixel func(x, y int) (r, g, b byte), cell int) (string, error) {
 	var out []byte
 	need, held, bits := 6, 0, 0
 	for i := 0; i < perRow*rows && len(out) < need; i++ {

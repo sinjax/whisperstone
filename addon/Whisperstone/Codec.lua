@@ -31,7 +31,7 @@ SOFTWARE.
 -- The checksum covers id..payload. The bytes are packed MSB-first into 3-bit cells;
 -- each cell is drawn as one square whose R, G and B channels are each fully on or
 -- off (bit 2 = R, bit 1 = G, bit 0 = B). Pure primaries survive any gamma/contrast
--- setting, unlike intermediate levels. tools/stage1/Native.cs decodes it.
+-- setting, unlike intermediate levels. companion/internal/strip decodes it.
 
 local _, ns = ...
 local C = {}

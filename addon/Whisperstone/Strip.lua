@@ -11,9 +11,11 @@
 local _, ns = ...
 local Codec = ns.Codec
 
-local CELL, PER_ROW, MAX_ROWS = 4, 200, 12
+local PER_ROW, MAX_ROWS = 200, 12
+local SIZE = 2 -- pixels per block, unless /ws size says otherwise
 local MAX_BYTES = 800
 local SHOW_FOR = 0.4 -- seconds a record stays up before a waiting one may take its place
+local KEEP_FOR = 5 -- and how long at most, so that the strip is one thin line when nobody speaks
 local MAX_WAITING = 200
 local strip, cells, shown, frameId, ticker = nil, {}, nil, 0, nil
 
@@ -26,28 +28,35 @@ local function ensure()
 	strip:SetIgnoreParentScale(true)
 	strip:SetScale(768 / height) -- one unit is now one pixel
 	strip:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
-	strip:SetSize(PER_ROW * CELL, MAX_ROWS * CELL)
+	strip:SetSize(PER_ROW, MAX_ROWS)
+end
+
+local function size()
+	return ns.db.size or SIZE
+end
+
+local function place(cell, i)
+	local px = size()
+	cell:SetSize(px, px)
+	cell:SetPoint("TOPLEFT", strip, "TOPLEFT", (i - 1) % PER_ROW * px, -math.floor((i - 1) / PER_ROW) * px)
 end
 
 local function paint(payload)
 	ensure()
 	frameId = (frameId + 1) % 65536
 	local values = Codec.Encode(frameId, payload)
-	local total = math.ceil(#values / PER_ROW) * PER_ROW
-	for i = 1, total do
+	for i = 1, #values do
 		local cell = cells[i]
 		if not cell then
 			cell = strip:CreateTexture(nil, "OVERLAY")
-			cell:SetSize(CELL, CELL)
-			cell:SetPoint("TOPLEFT", strip, "TOPLEFT",
-				(i - 1) % PER_ROW * CELL, -math.floor((i - 1) / PER_ROW) * CELL)
+			place(cell, i)
 			cells[i] = cell
 		end
-		local r, g, b = Codec.CellColor(values[i] or 0)
+		local r, g, b = Codec.CellColor(values[i])
 		cell:SetColorTexture(r, g, b, 1)
 		cell:Show()
 	end
-	for i = total + 1, #cells do
+	for i = #values + 1, #cells do
 		cells[i]:Hide()
 	end
 	strip:Show()
@@ -72,13 +81,14 @@ local function payload()
 	local flags = (InCombatLockdown() and "C" or "") .. (ns.Lockdown() and "L" or "")
 	local head = table.concat({ "W2", ns.db.token, ns.boot, math.floor(now), ns.db.nextLetter,
 		flags == "" and "-" or flags }, "|")
-	while records[1] and #head + waiting > MAX_BYTES and records[1].since and now - records[1].since >= SHOW_FOR do
+	while records[1] and records[1].since
+		and now - records[1].since >= (#head + waiting > MAX_BYTES and SHOW_FOR or KEEP_FOR) do
 		waiting = waiting - #table.remove(records, 1).text - 1
 	end
-	local lines, size = { head }, #head
+	local lines, used = { head }, #head
 	for _, record in ipairs(records) do
-		size = size + #record.text + 1
-		if size > MAX_BYTES then break end
+		used = used + #record.text + 1
+		if used > MAX_BYTES then break end
 		record.since = record.since or now
 		lines[#lines + 1] = record.text
 	end
@@ -93,6 +103,13 @@ function ns.Strip.Refresh()
 		shown = text
 		paint(text)
 	end
+end
+
+function ns.Strip.Resize(px)
+	ns.db.size = px
+	if not strip then return end
+	strip:SetSize(PER_ROW * px, MAX_ROWS * px)
+	for i, cell in ipairs(cells) do place(cell, i) end
 end
 
 function ns.Strip.Start()

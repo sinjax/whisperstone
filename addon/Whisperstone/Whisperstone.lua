@@ -65,11 +65,15 @@ SlashCmdList.WHISPERSTONE = function(input)
 		ns.db.auto = nil
 		ns.Letters.Stop()
 		ns.Print("Stopped. /ws start connects again.")
+	elseif cmd:match("^size [124]$") then
+		ns.Strip.Resize(tonumber(cmd:sub(-1)))
+		ns.Print("Block size " .. cmd:sub(-1) .. ". If your phone says it can't see the game, go one size up.")
 	elseif cmd == "pair" then
 		ns.Pair()
 	else
 		ns.Print("/ws start - connect to your phone, now and at every login")
 		ns.Print("/ws pair - show the code that connects a phone")
+		ns.Print("/ws size 1, 2 or 4 - how big the coloured blocks are")
 		ns.Print("/ws stop - disconnect and stay disconnected")
 	end
 end

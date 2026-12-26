@@ -232,3 +232,13 @@ Rough size: 1,200 to 1,700 new or changed lines plus tests, keeping about 4,000 
   the internet, and the pairing key is still needed. No UDP is involved: it is an ordinary web page.
 - The stage 1 test program is gone from the tree; commit `bd34c2a` has it.
 - `test/whisperstone` runs the real add-on and the real program against a pretend game.
+
+### 2026-12-26, first evening of real use
+
+- **Pairing, the program's own screen reader, party and whisper all work in the real game**, and party
+  and whisper go out without a press. `/say` waits for one, as expected; the owner finds that annoying.
+- **The strip was far too big** (800 pixels wide, and it kept showing old lines for ever). Blocks are now
+  2 pixels instead of 4, and a line leaves after 5 seconds, so when nobody speaks it is one row 2 pixels
+  high. `/ws size 1`, `2` or `4` changes it; the program finds the size by itself.
+  Tested at all three sizes against the pretend game; not yet seen in the real one.
+- Not tried yet in the real game: guild, raid, emotes, dungeons.

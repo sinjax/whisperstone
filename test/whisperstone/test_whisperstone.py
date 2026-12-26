@@ -95,9 +95,9 @@ class Game:
         self.fake.Step()
         image = Image.new("RGB", (800, 48), (90, 120, 60))
         for cell in filter(None, (self.fake.Pixels() or "").split(";")):
-            x, y, r, g, b = map(int, cell.split(","))
+            size, x, y, r, g, b = map(int, cell.split(","))
             # Not quite pure, as after a display's gamma.
-            image.paste((20 + 200 * r, 20 + 200 * g, 20 + 200 * b), (x, y, x + 4, y + 4))
+            image.paste((20 + 200 * r, 20 + 200 * g, 20 + 200 * b), (x, y, x + size, y + size))
         image.save(self.data / "frame.tmp", "PNG")
         try:
             os.replace(self.data / "frame.tmp", self.data / "frame.png")
@@ -330,6 +330,16 @@ class Whisperstone(unittest.TestCase):
         self.stop()
         self.command("uninstall")
         self.assertEqual([p.name for p in self.addons.iterdir()], ["SomebodyElse"])
+
+    def test_block_sizes_and_a_thin_line_when_nobody_speaks(self):
+        self.start()
+        for size in 1, 4, 2:
+            self.game.slash(f"size {size}")
+            self.game.fake.Hear("CHAT_MSG_PARTY", f"size {size} " + "z" * 300, "Other Person")
+            self.until(lambda: self.phone.messages and self.phone.messages[-1]["text"].startswith(f"size {size}"))
+            self.assertEqual({c.split(",")[0] for c in self.game.fake.Pixels().split(";")}, {str(size)})
+        self.wait(2)  # eight seconds in the game
+        self.assertEqual({c.split(",")[2] for c in self.game.fake.Pixels().split(";")}, {"0"})  # one row
 
     def test_letters_are_emptied_and_the_log_holds_no_chat(self):
         self.start()

@@ -21,6 +21,7 @@ function Frame.Show(f) f.shown = true end
 function Frame.Hide(f) f.shown = false end
 function Frame.SetShown(f, on) f.shown = on and true or false end
 function Frame.SetPoint(f, _, _, _, x, y) f.x, f.y = x, y end
+function Frame.SetSize(f, width) f.width = width end
 function Frame.SetColorTexture(f, r, g, b) f.color = { r, g, b } end
 function Frame.CreateTexture(f)
 	local t = object("Texture")
@@ -154,7 +155,7 @@ function G.Pixels()
 			local out = {}
 			for _, t in ipairs(f.textures) do
 				if t.shown and t.color then
-					out[#out + 1] = ("%d,%d,%d,%d,%d"):format(t.x, -t.y, t.color[1], t.color[2], t.color[3])
+					out[#out + 1] = ("%d,%d,%d,%d,%d,%d"):format(t.width, t.x, -t.y, t.color[1], t.color[2], t.color[3])
 				end
 			end
 			return table.concat(out, ";")
