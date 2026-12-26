@@ -196,7 +196,13 @@ Rough size: 1,200 to 1,700 new or changed lines plus tests, keeping about 4,000 
   went out about 45 s later, once the fight was over, though it was fought on the gamepad. The test
   switched its listener on again for each message, so this time during the fight. It now listens from
   before the fight to the end, sends 8, and records whether each press came in a fight.
-- Still to do: 4a pad in a fight again, 1 in a dungeon, 5 for an hour.
+- **Test 4a pad, second time with a fight: 7 of 7 sent before the player logged off, one of them during
+  the fight** (1 s after it was held). So the game allows `/say` in a fight. But the next one waited 51 s,
+  until the fight was over, and one outside a fight waited 23 s. Some presses may not reach the
+  add-on: perhaps the game's own controller bars take the ability buttons first. Not checked.
+- Next: record which button was heard, try listening ahead of the controller bars, and compare jump
+  with abilities in a fight.
+- Still to do: 1 in a dungeon, 5 for an hour.
 - For stage 2: DeckChat's phone page treats the part after a hyphen as a realm. Names here have
   surnames, so whisper targets and replies need the full name.
 - Known flaw, simulated test only: `test_say_by_tapped_key` failed 2 of 7 times in the full set, then
