@@ -188,5 +188,9 @@ Rough size: 1,200 to 1,700 new or changed lines plus tests, keeping about 4,000 
 - **Test 4a jump: 0 of 3, blocked each time.** The add-on saw each jump, but a hook on the game's jump
   function does not count as the player's press. `action` works the same way, so it will probably fail too.
   `pad` is next, now asking the game to pass the press on as well.
+- **Test 4a pad: 3 of 3** `/say` messages sent from a Deck button press, with no simulated key. The press
+  still did its normal job: B closed the chat box (which released the first message), and the character
+  jumped on the other two. So outdoors and out of combat, `/say` waits for the next button press.
+- Still to do: tests 3 and 4a pad in combat, 1 in a dungeon, 5 for an hour.
 - For stage 2: DeckChat's phone page treats the part after a hyphen as a realm. Names here have
   surnames, so whisper targets and replies need the full name.
