@@ -4,9 +4,10 @@ What each test is for, and what its result decides, is in [docs/plan.md](../../d
 Windows only. Nothing here needs administrator rights.
 
 1. **Quit the game**, then run `install.ps1`.
-2. Start the game and log in to a character.
-3. On the PC's desktop, run `probe.ps1`. Press Enter when it asks, and it prints a code. Leave it open.
-4. In the game, type `/ws start CODE`. A small band of coloured blocks appears in the top left corner.
+2. On the PC's desktop, run `probe.ps1` and leave it open. It can be minimised.
+3. Start the game and log in to a character.
+4. In the game, type `/ws start`. A small band of coloured blocks appears in the top left corner.
+   Nothing may cover it. After a few seconds the add-on says it is connected.
 5. Run the tests from the game, at the PC or on the handheld:
 
 | Type | Where | Then |
@@ -25,7 +26,8 @@ Tests 4b, 4c and 6 press keys, so they are off until you close the probe, run `p
 and type `yes`. Then `/ws 4b key`, `/ws 4b bind`, `/ws 4c` and `/ws 6`, moving about as they run.
 Watch for lost movement, lost buttons, or the display switching between gamepad and keyboard.
 
-If the probe says the bells don't work, quit the game, run `probe.ps1`, and only then start the game.
+If the add-on says the bells don't ring, quit the game, wait for the probe to say the bells are back,
+and start the game again.
 
 To remove everything: quit the game and run `uninstall.ps1`. Scores stay in
 `%LOCALAPPDATA%\Whisperstone\stage1.jsonl`. They hold counts and times, no chat and no names.

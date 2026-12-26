@@ -1,5 +1,5 @@
-# The PC half of the stage 1 tests. Run it in a normal window on the desktop, with the
-# game open, and leave it running while you type /ws commands in the game.
+# The PC half of the stage 1 tests. Run it on the desktop, before or after starting the
+# game, and leave it running while you type /ws commands in the game.
 #
 #   probe.ps1            reads the blocks and writes letters. Never presses a key.
 #   probe.ps1 -Keys      also allows tests 4b, 4c and 6, after you type yes.
@@ -62,8 +62,8 @@ function Read-Strip {
     if ($text[0] -eq '!') { $script:damaged++; return }
     $lines = $text -split "`n"
     $head = $lines[0] -split '\|'
-    if ($head[0] -ne 'W1' -or $head[1] -ne $state.token) { return }
-    @{ boot = $head[2]; next = [int]$head[4]; flags = $head[5]; focus = [int]$head[6]; job = $head[7]
+    if ($head[0] -ne 'W1') { return }
+    @{ token = $head[1]; boot = $head[2]; next = [int]$head[4]; flags = $head[5]; focus = [int]$head[6]; job = $head[7]
        records = @($lines | Select-Object -Skip 1) }
 }
 
@@ -86,7 +86,7 @@ function Send-Letter([int]$n) {
     $bytes = [Text.Encoding]::UTF8.GetBytes($text)
     $hex = -join ($bytes | ForEach-Object { $_.ToString('x2') })
     $path = Join-Path $AddOns ('Whisperstone_L{0:d2}\Letter.lua' -f $n)
-    Write-Text "$path.new" ('Whisperstone_Letter = {{ token = "{0}", n = {1}, hex = "{2}" }}' -f $state.token, $n, $hex)
+    Write-Text "$path.new" ('Whisperstone_Letter = {{ token = "{0}", n = {1}, hex = "{2}" }}' -f $script:token, $n, $hex)
     # Swapped in whole, so the game can't read half a letter.
     for ($try = 1; ; $try++) {
         try { [IO.File]::Replace("$path.new", $path, [NullString]::Value); break }
@@ -170,7 +170,7 @@ function Invoke-Job($strip) {
 function Read-Record([string]$Line) {
     $f = $Line -split '\|'
     switch -CaseSensitive ($f[1]) {
-        'S' { Write-Host "Connected to the game (interface $($f[3]), $($f[2]))."; Save-Score @{ connected = $f[2]; interface = $f[3] } }
+        'S' { Write-Host $(if ($f[2] -eq 'bells') { "Connected to the game (interface $($f[3]))." } else { 'The game could not hear the bells.' }); Save-Score @{ connected = $f[2]; interface = $f[3] } }
         'G' {
             $letter = $letters[[int]$f[2]]
             if ($letter) {
@@ -202,73 +202,57 @@ function Read-Record([string]$Line) {
 
 # --- Main -----------------------------------------------------------------------
 
-$state = @{ session = ''; token = '' }
-if (Test-Path -LiteralPath $statePath) {
-    $saved = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json
-    $state = @{ session = $saved.session; token = $saved.token }
-}
+$armed = '' # the run of the game whose bells have been moved
+if (Test-Path -LiteralPath $statePath) { $armed = ([IO.File]::ReadAllText($statePath) | ConvertFrom-Json).session }
 $filler = 0; $lost = 0; $damaged = 0
-$boot = ''; $lastRecord = 0; $lastJob = ''
+$token = ''; $boot = ''; $lastRecord = 0; $lastJob = ''
 $session = Get-Session
-if (-not $session) {
-    Restore-Bells $root
-    $state.session = ''
-    Write-Host 'Waiting for the game. Start it now.'
-}
+if (-not $session) { Restore-Bells $root }
+Write-Host "Ready$(if ($Keys) { ', keys allowed' }). In the game, type:  /ws start"
 
-try {
-    while ($true) {
-        $now = Get-Session
-        if (-not $now) {
-            if ($session) { break }
-            Start-Sleep -Milliseconds 500
-            continue
+while ($true) {
+    $now = Get-Session
+    if (-not $now) {
+        if ($session) {
+            $session = $null
+            Restore-Bells $root
+            Write-Host "The game has closed. The bells are back for next time. Scores: $logPath"
         }
-        $session = $now
-        if ($state.session -ne $session.id) {
-            if (Test-Path -LiteralPath (Join-Path $root 'bells.parked')) {
-                Write-Host 'The bells were still put away when this game started, so it cannot hear them.'
-                Write-Host 'Quit the game, run probe.ps1, then start the game.'
-                exit 1
-            }
-            # Too early, and the game has not listed its files yet: no bell would ever ring.
-            if (-not $TestDir) { [void](Read-Host 'Game found. Press Enter here once your character is in the world') }
-            Hide-Bells $root
-            $state = @{ session = $session.id; token = '{0:x4}' -f (Get-Random -Maximum 65536) }
-            Write-Text $statePath (ConvertTo-Json $state)
-        }
-        if (-not $announced) {
-            $announced = $true
-            Write-Host "Ready$(if ($Keys) { ', keys allowed' }). In the game, type:  /ws start $($state.token)"
-        }
-
-        $strip = Read-Strip
-        if ($strip) {
-            if ($strip.boot -ne $boot) {
-                # First sight of this session. A job already showing may have been done
-                # before this program was restarted, so leave it alone.
-                $boot = $strip.boot; $lastRecord = 0; $lastJob = $strip.job
-            }
-            foreach ($line in $strip.records) {
-                $n = [int]($line -split '\|')[0]
-                if ($n -le $lastRecord) { continue }
-                if ($lastRecord -gt 0 -and $n -gt $lastRecord + 1) {
-                    $lost += $n - $lastRecord - 1
-                    Write-Host "  missed $($n - $lastRecord - 1) records"
-                }
-                $lastRecord = $n
-                Read-Record $line
-            }
-            # Remember the job first: whatever happens, it is never done twice.
-            if ($strip.job -ne '-' -and $strip.job -ne $lastJob) {
-                $lastJob = $strip.job
-                Invoke-Job $strip
-            }
-        }
-        Start-Sleep -Milliseconds 50
+        Start-Sleep -Milliseconds 500
+        continue
     }
-    Restore-Bells $root
-    Write-Host 'The game has closed. The bells are back for next time.'
-} finally {
-    Write-Host "Scores: $logPath"
+    $session = $now
+    $strip = Read-Strip
+    if (-not $strip) { Start-Sleep -Milliseconds 50; continue }
+
+    # Seeing the blocks means the add-on is running, so the game listed its files long ago.
+    if ($armed -ne $session.id) {
+        if (Test-Path -LiteralPath (Join-Path $root 'bells.parked')) {
+            Write-Host 'The bells were still away when this game started. Quit it, wait for "The bells are back", start it again.'
+            Restore-Bells $root
+        } else { Hide-Bells $root }
+        $armed = $session.id
+        Write-Text $statePath (ConvertTo-Json @{ session = $armed })
+    }
+    if ("$($strip.boot) $($strip.token)" -ne "$boot $token") {
+        # First sight of this session. A job already showing may have been done before
+        # this program was restarted, so leave it alone.
+        $boot = $strip.boot; $token = $strip.token; $lastRecord = 0; $lastJob = $strip.job
+    }
+    foreach ($line in $strip.records) {
+        $n = [int]($line -split '\|')[0]
+        if ($n -le $lastRecord) { continue }
+        if ($lastRecord -gt 0 -and $n -gt $lastRecord + 1) {
+            $lost += $n - $lastRecord - 1
+            Write-Host "  missed $($n - $lastRecord - 1) records"
+        }
+        $lastRecord = $n
+        Read-Record $line
+    }
+    # Remember the job first: whatever happens, it is never done twice.
+    if ($strip.job -ne '-' -and $strip.job -ne $lastJob) {
+        $lastJob = $strip.job
+        Invoke-Job $strip
+    }
+    Start-Sleep -Milliseconds 50
 }

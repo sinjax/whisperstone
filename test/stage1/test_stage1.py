@@ -66,7 +66,8 @@ class Game:
         self.fake.Fire("PLAYER_LOGIN")
         self.fake.Fire("PLAYER_ENTERING_WORLD", not reload, reload)
 
-    def reload(self):
+    def leave(self, reload):
+        """/reload, or log out and in again. Either way the game saves the add-on's data."""
         self.saved = self.lua.eval("""(function()
             local function w(v)
                 if type(v) ~= "table" then return type(v) == "string" and ("%q"):format(v) or tostring(v) end
@@ -75,7 +76,7 @@ class Game:
                 return "{" .. table.concat(out, ",") .. "}"
             end
             return w(WhisperstoneDB) end)()""")
-        self.login(reload=True)
+        self.login(reload)
 
     def slash(self, text):
         self.lua.globals().SlashCmdList.WHISPERSTONE(text)
@@ -128,9 +129,8 @@ class Stage1(unittest.TestCase):
                                       stdout=self.out, stderr=subprocess.STDOUT)
         self.addCleanup(self.out.close)
         self.addCleanup(self.stop_probe)
-        self.until(lambda: "/ws start " in self.output(), 40)
-        self.code = self.output().split("/ws start ")[1][:4]
-        self.game.slash("start " + self.code)
+        self.until(lambda: "/ws start" in self.output(), 40)
+        self.game.slash("start")
         self.until(lambda: "Connected to the game" in self.output(), 10)
 
     def stop_probe(self):
@@ -159,7 +159,11 @@ class Stage1(unittest.TestCase):
 
     def quit_game(self):
         (self.data / "game.txt").unlink()
-        self.assertEqual(self.probe.wait(20), 0, self.output())
+        end = time.time() + 20
+        while "The bells are back" not in self.output():
+            self.assertLess(time.time(), end, self.output())
+            time.sleep(0.05)
+        self.stop_probe()
         self.probe = None
 
     def test_letters_whispers_reload_and_cleaning_up(self):
@@ -167,7 +171,7 @@ class Stage1(unittest.TestCase):
         self.game.slash("2")
         self.finish("2")
         self.assertEqual(self.game.scores("2"), {"ok": 10})
-        self.game.reload()  # letters 1 to 10 must not be read again
+        self.game.leave(reload=True)  # letters 1 to 10 must not be read again
         self.until(lambda: self.output().count("Connected to the game") == 2, 10)
         self.game.slash("3")
         self.finish("3")
@@ -184,6 +188,18 @@ class Stage1(unittest.TestCase):
         self.assertFalse((self.addons / "Whisperstone/bells.parked").exists())
         self.run_script("uninstall.ps1")
         self.assertEqual([p.name for p in self.addons.iterdir()], ["SomebodyElse"])
+
+    def test_starting_before_the_probe_and_logging_in_again(self):
+        self.game.slash("start")
+        self.until(lambda: any("didn't answer" in p for p in self.game.fake.prints.values()), 10)
+        self.start()
+        self.game.slash("3")
+        self.finish("3")
+        self.game.leave(reload=False)  # to another character, in the same run of the game
+        self.game.slash("start")
+        self.until(lambda: any("35 letters left" in p for p in self.game.fake.prints.values()), 10)
+        self.game.slash("3")
+        self.until(lambda: self.game.scores("3") == {"ok": 10}, 30)
 
     def test_say_by_jumping_still_jumps(self):
         self.start()

@@ -48,7 +48,7 @@ function Restore-Bells([string]$Root) {
         [void](New-Item -ItemType Directory -Path (Join-Path $Root $kind))
     }
     1..$LetterCount | ForEach-Object { Write-Silence (Join-Path $Root ('bells\{0:d3}.wav' -f $_)) }
-    'on', 'off' | ForEach-Object { Write-Silence (Join-Path $Root "ctl\$_.wav") }
+    @('on') + (1..9 | ForEach-Object { "off$_" }) | ForEach-Object { Write-Silence (Join-Path $Root "ctl\$_.wav") }
 }
 
 # With the game up: every bell away, then one back to prove that bells can ring.

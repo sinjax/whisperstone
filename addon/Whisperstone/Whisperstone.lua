@@ -79,7 +79,7 @@ end)
 ns.On("PLAYER_ENTERING_WORLD", function(_, isReload)
 	-- After /reload carry on; after a login wait for /ws start.
 	if isReload and ns.db.active then
-		ns.Letters.Start(ns.db.token)
+		ns.Letters.Resume()
 	end
 end)
 
@@ -100,7 +100,7 @@ ns.On("PLAYER_REGEN_ENABLED", function()
 end)
 
 local HELP = {
-	"/ws start CODE - connect to probe.ps1, which prints the code",
+	"/ws start - connect to probe.ps1 on the PC",
 	"/ws 1 - watch where chat is locked (/ws lock shows it)",
 	"/ws 2 - letters | /ws 3 - whispers to yourself",
 	"/ws 4a jump, action or pad - say, sent by your next button press",
@@ -115,7 +115,7 @@ SlashCmdList.WHISPERSTONE = function(input)
 	local cmd, arg = strtrim(input or ""):match("^(%S*)%s*(.-)$")
 	cmd, arg = cmd:lower(), arg:lower()
 	if cmd == "start" then
-		ns.Letters.Start(arg)
+		ns.Letters.Start()
 	elseif cmd == "stop" then
 		ns.Test.Stop()
 	elseif cmd == "lock" then

@@ -4,11 +4,13 @@
 -- starts. probe.ps1 rewrites the Lua file in the next one, then rings its bell by
 -- putting back a sound file it had moved away. The game plays a file only if it was
 -- there at launch, and once played it stays playable until the game restarts
--- (measured by wow-ai). So never ask about a bell before /ws start: the code is only
--- printed once the bells have been moved.
+-- (measured by wow-ai). So never ask about a bell until the PC has had time to move
+-- them away, and first ask about one that only shows whether it did.
 local _, ns = ...
 
 local COUNT = 40
+local PROOFS = 9
+local WAIT = 4 -- seconds for the PC to see the blocks and move the bells
 local PATH = "Interface\\AddOns\\Whisperstone\\"
 local ticker
 
@@ -46,33 +48,59 @@ end
 
 ns.Letters = {}
 
-function ns.Letters.Start(token)
-	local db = ns.db
-	if type(token) ~= "string" or not token:match("^%x%x%x%x$") then
-		ns.Print("Run probe.ps1 on the PC first. It prints the code for /ws start.")
-		return
-	end
-	if db.token ~= token then
-		db.token, db.nextLetter = token, 1
-	end
-	db.active = true
-	-- One bell was moved away and must be silent, one was put back and must ring.
-	ns.lettersWork = not playable("ctl\\off.wav") and playable("ctl\\on.wav")
-	ns.Record("S", ns.lettersWork and "bells" or "nobells", (select(4, GetBuildInfo())))
+local function listen()
+	if ticker then ticker:Cancel() end
+	ticker = C_Timer.NewTicker(0.25, check)
+	ns.lettersWork = true
+	ns.Record("S", "bells", (select(4, GetBuildInfo())))
+end
+
+-- After /reload: same session, same letters, carry on from the next one.
+function ns.Letters.Resume()
 	ns.Strip.Start()
+	if ns.db.works then listen() end
+end
+
+local starts = 0
+function ns.Letters.Start()
+	local db = ns.db
+	starts = starts + 1
+	local mine = starts
+	-- A new name for this session, so a letter from an older one is never used.
+	db.token = ("%04x"):format(math.random(0, 65535))
+	db.nextLetter, db.active, db.works = 1, true, nil
+	ns.lettersWork = nil
 	if ticker then ticker:Cancel() end
 	ticker = nil
-	if ns.lettersWork then
-		ticker = C_Timer.NewTicker(0.25, check)
-		ns.Print("Connected. Letters can arrive.")
-	else
-		ns.Print("Connected, but the bells don't work, so tests 2 and 3 can't run. Was the game started after install.ps1?")
-	end
+	ns.Strip.Start()
+	ns.Print("Looking for the PC...")
+	C_Timer.After(WAIT, function()
+		if mine ~= starts or not db.active then return end
+		-- Each proof can be asked about once: if it plays, it plays until the game quits.
+		db.proof = (db.proof or 0) % PROOFS + 1
+		if playable(("ctl\\off%d.wav"):format(db.proof)) then
+			ns.Record("S", "nobells", (select(4, GetBuildInfo())))
+			ns.Print("The PC didn't answer. Is probe.ps1 running? Then /ws start again.")
+			return
+		end
+		if not playable("ctl\\on.wav") then
+			ns.Record("S", "nobells", (select(4, GetBuildInfo())))
+			ns.Print("The bells don't ring, so tests 2 and 3 can't run. Quit the game, let probe.ps1 put them back, start again.")
+			return
+		end
+		-- Bells rung earlier in this run of the game still play. Pass over them.
+		while db.nextLetter <= COUNT and playable(("bells\\%03d.wav"):format(db.nextLetter)) do
+			db.nextLetter = db.nextLetter + 1
+		end
+		db.works = true
+		listen()
+		ns.Print(("Connected, with %d letters left."):format(COUNT + 1 - db.nextLetter))
+	end)
 end
 
 function ns.Letters.Stop()
 	if ticker then ticker:Cancel() end
 	ticker = nil
-	ns.db.active = nil
+	ns.db.active, ns.db.works, ns.lettersWork = nil, nil, nil
 	ns.Strip.Stop()
 end

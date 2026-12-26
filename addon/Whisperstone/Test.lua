@@ -241,7 +241,7 @@ function Test.Run(id, mode)
 	end
 	if not JOBS[id] and id ~= "5" then return false end
 	if not ns.db.active then
-		ns.Print("Run probe.ps1 on the PC, then /ws start CODE.")
+		ns.Print("Type /ws start first.")
 		return true
 	end
 	if run or filler then
@@ -249,7 +249,7 @@ function Test.Run(id, mode)
 		return true
 	end
 	if (id == "2" or id == "3") and not ns.lettersWork then
-		ns.Print("The bells don't work in this session, so letters can't arrive.")
+		ns.Print("Not connected yet, so letters can't arrive. Try /ws start.")
 		return true
 	end
 	if MODES[id] and not MODES[id][mode] then
