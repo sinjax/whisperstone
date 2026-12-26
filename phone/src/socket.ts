@@ -1,14 +1,14 @@
-// WebSocket client for the deckchat service (docs/protocol.md).
+// WebSocket client for Whisperstone on the PC (docs/protocol.md).
 //
 // - The pairing secret arrives once in the URL fragment, is kept in
 //   localStorage and stripped from the address bar.
 // - Auth is challenge-response; the secret never crosses the network.
 // - In-flight sends are resent with the same id after a reconnect, but only
 //   inside the 10 s send window (the server dedupes by id, plan KTD7).
-import { authMac, pasteMac, randomId, sendMac } from './hmac';
-import { SEND_WINDOW_MS, type Message, type SendMode, type SendResult, type ServerFrame, type Status } from './types';
+import { actMac, authMac, randomId } from './hmac';
+import { SEND_WINDOW_MS, type Action, type Message, type SendResult, type ServerFrame, type Status } from './types';
 
-export const SECRET_KEY = 'deckchat.secret';
+export const SECRET_KEY = 'whisperstone.secret';
 const SECRET_RE = /^[0-9a-f]{32}$/i;
 /** WebSocket close code for a policy violation (bad or missing MAC). */
 export const CLOSE_POLICY_VIOLATION = 1008;
@@ -59,10 +59,10 @@ interface InFlight {
   id: string;
   /** Time of the first attempt; reused on resend so the server's 10 s check holds. */
   ts: number;
-  text: string;
-  mode: SendMode;
+  action: Action;
   /** Connection this send was last written to. */
   sentOn: WebSocket | null;
+  resent?: boolean;
 }
 
 export class DeckSocket {
@@ -98,22 +98,33 @@ export class DeckSocket {
     this.ws = null;
   }
 
+  /** Connect now rather than at the next attempt: the page is being looked at again. */
+  wake(): void {
+    if (this._state !== 'disconnected' || this.stopped) return;
+    this.attempt = 0;
+    this.connect();
+  }
+
   /**
-   * Queue a message for sending. Returns its id, or null when not paired.
-   * The frame goes out now if authenticated, otherwise after the next
-   * handshake (if still inside the send window).
+   * Send an action. Returns its id, or null when not paired. It goes out now, or after
+   * the next handshake if that comes inside the send window.
    */
-  send(text: string, mode: SendMode = 'chat'): string | null {
+  act(action: Action): string | null {
     if (this._state === 'not_paired' || !this.secret()) return null;
-    const entry: InFlight = { id: randomId(), ts: this.now(), text, mode, sentOn: null };
+    const entry: InFlight = { id: randomId(), ts: this.now(), action, sentOn: null };
     this.inflight.set(entry.id, entry);
     if (this.authed) this.write(entry);
+    setTimeout(() => {
+      if (this.inflight.has(entry.id) && !entry.sentOn) this.giveUp(entry);
+    }, SEND_WINDOW_MS);
     return entry.id;
   }
 
-  /** Stop tracking a send: it won't be resent and its result is ignored. */
-  cancel(id: string): void {
-    this.inflight.delete(id);
+  /** One that never left can be tried again safely; for one that did, nobody knows. */
+  private giveUp(entry: InFlight): void {
+    this.inflight.delete(entry.id);
+    const reason = entry.sentOn ? 'lost_touch' : 'no_connection';
+    this.opts.handlers.onSendResult?.({ id: entry.id, outcome: 'not_sent', reason });
   }
 
   private secret(): string | null {
@@ -130,12 +141,7 @@ export class DeckSocket {
   private notPaired(): void {
     this.opts.storage.removeItem(SECRET_KEY);
     this.clearTimer();
-    // Resolve pending sends now rather than leaving Compose to time out.
-    const pending = [...this.inflight.keys()];
-    this.inflight.clear();
-    for (const id of pending) {
-      this.opts.handlers.onSendResult?.({ id, outcome: 'not_sent', reason: 'no_connection' });
-    }
+    for (const entry of [...this.inflight.values()]) this.giveUp(entry);
     this.stopped = true;
     this.setState('not_paired');
   }
@@ -213,8 +219,10 @@ export class DeckSocket {
       case 'send_result': {
         // Results for unknown ids (already resolved, cancelled, or replayed
         // after a resend) are ignored so each send resolves once.
-        if (!this.inflight.has(frame.id)) return;
-        this.inflight.delete(frame.id);
+        const entry = this.inflight.get(frame.id);
+        if (!entry) return;
+        if (frame.reason === 'stale' && entry.resent) return this.giveUp(entry); // the PC restarted
+        if (frame.outcome !== 'held') this.inflight.delete(frame.id);
         const result: SendResult = { id: frame.id, outcome: frame.outcome };
         if (frame.reason !== undefined) result.reason = frame.reason;
         h.onSendResult?.(result);
@@ -226,10 +234,9 @@ export class DeckSocket {
   private flushInFlight(): void {
     const now = this.now();
     for (const entry of [...this.inflight.values()]) {
-      if (now - entry.ts >= SEND_WINDOW_MS) {
-        // Too old: the server would reject it as stale. The compose box's own
-        // 10 s timeout reports no_connection.
-        this.inflight.delete(entry.id);
+      // One that did leave is asked about at any age: the PC knows it by its id.
+      if (!entry.sentOn && now - entry.ts >= SEND_WINDOW_MS) {
+        this.giveUp(entry);
         continue;
       }
       if (entry.sentOn !== this.ws) this.write(entry);
@@ -239,17 +246,10 @@ export class DeckSocket {
   private write(entry: InFlight): void {
     const secret = this.secret();
     if (!this.ws || !this.nonce || !secret) return;
+    entry.resent = entry.sentOn !== null;
     entry.sentOn = this.ws;
-    const mac = entry.mode === 'paste' ? pasteMac : sendMac;
-    this.ws.send(
-      JSON.stringify({
-        type: entry.mode === 'paste' ? 'paste' : 'send',
-        id: entry.id,
-        ts: entry.ts,
-        text: entry.text,
-        mac: mac(secret, this.nonce, entry.id, entry.ts, entry.text),
-      }),
-    );
+    const mac = actMac(secret, this.nonce, entry.id, entry.ts, entry.action);
+    this.ws.send(JSON.stringify({ type: 'act', id: entry.id, ts: entry.ts, ...entry.action, mac }));
   }
 }
 

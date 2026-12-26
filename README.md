@@ -1,3 +1,27 @@
+# Whisperstone
+
+Read and answer World of Warcraft: Forever chat from your phone while the game runs on a Windows PC, for example streamed to a Steam Deck. A fork of [DeckChat](https://github.com/stevenpetroff/steamdeckforever), whose own readme follows below.
+
+- **Say, party, whisper, guild, raid, yell and the game's emotes.** Say and yell go out on your next gamepad button press, because the game insists on one; the press still does its normal job. The rest go at once.
+- **No simulated keys, no reading the game's memory.** The add-on paints chat as a small strip of coloured blocks in the top left corner, and messages reach the game as add-on files it loads. [docs/plan.md](docs/plan.md) explains how and what was measured.
+- **Your risk.** Blizzard has not approved this. Read the plan's notes on its rules first.
+
+## Set it up
+
+With Go and Node installed, build it, then install with the game closed:
+
+```
+cd phone && npm ci && npm run build && cd ..
+cp -r phone/dist/* companion/internal/server/web/
+cd companion && go build -o whisperstone.exe ./cmd/whisperstone
+whisperstone.exe install ..\addon\Whisperstone
+whisperstone.exe run
+```
+
+The program must run on the desktop the game is on. It answers only on the PC itself, so give your phone a private way in with HTTPS, such as Tailscale Serve, and put that address in `%LOCALAPPDATA%\Whisperstone\config.json` as `url`. Then start the game and type `/ws start`, and `/ws pair` to show the code to scan.
+
+---
+
 # DeckChat
 
 Read and type World of Warcraft: Forever chat on your phone while you play on a Steam Deck.

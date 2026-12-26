@@ -2,13 +2,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  actMac,
   authMac,
   bytesToHex,
   hexToBytes,
   hmacSha256,
   randomId,
-  sendMac,
-  pasteMac,
   sha256,
   utf8,
 } from './hmac';
@@ -91,16 +90,10 @@ describe('protocol MACs (docs/protocol.md)', () => {
     );
   });
 
-  it('send mac = HMAC(secret bytes, nonce|id|ts|text) with UTF-8 text', () => {
-    expect(
-      sendMac(secret, nonce, 'abc123def4567890', 1763143331204, 'héllo wörld ⚔️ /w Thrall-Doomhowl hi'),
-    ).toBe('6f5119dcb978e1ba124e8489949cb404b07a6869c1b8c8bb83f937a221de3ad8');
-  });
-
-  it('paste mac = HMAC(secret bytes, "paste|" + nonce|id|ts|text), newlines kept', () => {
-    // Vector computed with Python's hmac module.
-    expect(pasteMac(secret, nonce, 'abc123def4567890', 1763143331204, '!WA:2!héllo\nline two')).toBe(
-      '23c1c9a65ed4c80e43510ff214091da51d7cbf3ff2f5bbc00d47285c5b87a8d4',
+  it('act mac covers kind, target and text (same vector as the Go test, from node:crypto)', () => {
+    const action = { kind: 'WHISPER', to: 'First Last', text: 'héllo' } as const;
+    expect(actMac(secret, nonce, 'abc123def4567890', 1763143331204, action)).toBe(
+      '1131e54b37dc0b747dfc83ae99029b870834247c013e73c54e0ee03ebb2e1f21',
     );
   });
 });
@@ -117,10 +110,6 @@ interface GoVector {
   secret: string;
   nonce: string;
   auth_mac: string;
-  id: string;
-  ts: number;
-  text: string;
-  send_mac: string;
 }
 
 describe.skipIf(!existsSync(goVectorsPath))('Go server mac_vectors.json', () => {
@@ -129,9 +118,8 @@ describe.skipIf(!existsSync(goVectorsPath))('Go server mac_vectors.json', () => 
     : [];
   it('has vectors', () => expect(vectors.length).toBeGreaterThan(0));
   for (const v of vectors) {
-    it(`${v.name}: auth and send MACs match the Go server`, () => {
+    it(`${v.name}: auth MAC matches the Go server`, () => {
       expect(authMac(v.secret, v.nonce)).toBe(v.auth_mac);
-      expect(sendMac(v.secret, v.nonce, v.id, v.ts, v.text)).toBe(v.send_mac);
     });
   }
 });

@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { authMac, pasteMac, sendMac } from './hmac';
+import { actMac, authMac } from './hmac';
 import { DeckSocket, SECRET_KEY, captureSecret, type ConnState } from './socket';
-import type { SendResult } from './types';
+import type { Action, SendResult } from './types';
 
+const say = (text: string): Action => ({ kind: 'SAY', to: '', text });
 const SECRET = '0123456789abcdef0123456789abcdef';
 
 class MockWS {
@@ -45,11 +46,11 @@ class MockWS {
     this.frame({ type: 'history', messages: [] });
     this.frame({
       type: 'status',
-      status: { wow_focused: true, log_fresh: true, input_available: true, instance_paused: false },
+      status: { game: 'ready' },
     });
   }
   sends() {
-    return this.sent.filter((f) => f.type === 'send' || f.type === 'paste');
+    return this.sent.filter((f) => f.type === 'act');
   }
 }
 
@@ -129,11 +130,11 @@ describe('DeckSocket handshake and dispatch', () => {
     ws.frame({ type: 'message', message: { id: '2', time: 't', channel: 'say', text: 'y' } });
     ws.frame({
       type: 'status',
-      status: { wow_focused: false, log_fresh: true, input_available: true, instance_paused: false },
+      status: { game: 'off' },
     });
     expect(onHistory).toHaveBeenCalledWith([{ id: '1', time: 't', channel: 'say', text: 'x' }]);
     expect(onMessage).toHaveBeenCalledWith({ id: '2', time: 't', channel: 'say', text: 'y' });
-    expect(onStatus).toHaveBeenCalledWith(expect.objectContaining({ wow_focused: false }));
+    expect(onStatus).toHaveBeenCalledWith(expect.objectContaining({ game: 'off' }));
     expect(states).toContain('connected');
   });
 
@@ -143,30 +144,17 @@ describe('DeckSocket handshake and dispatch', () => {
     sock.start();
     const nonce = 'bb'.repeat(16);
     last().handshake(nonce);
-    const id = sock.send('hello Azeroth')!;
+    const id = sock.act(say('hello Azeroth'))!;
     expect(id).toMatch(/^[0-9a-f]{16}$/);
     const [frame] = last().sends();
     const ts = Date.now();
     expect(frame).toEqual({
-      type: 'send',
+      type: 'act',
       id,
       ts,
-      text: 'hello Azeroth',
-      mac: sendMac(SECRET, nonce, id, ts, 'hello Azeroth'),
+      ...say('hello Azeroth'),
+      mac: actMac(SECRET, nonce, id, ts, say('hello Azeroth')),
     });
-  });
-
-  it('paste mode sends a paste frame with the paste MAC', () => {
-    localStorage.setItem(SECRET_KEY, SECRET);
-    const { sock } = makeSocket();
-    sock.start();
-    const nonce = 'cc'.repeat(16);
-    last().handshake(nonce);
-    const text = '!WA:2!abc\nline two';
-    const id = sock.send(text, 'paste')!;
-    const [frame] = last().sends();
-    const ts = Date.now();
-    expect(frame).toEqual({ type: 'paste', id, ts, text, mac: pasteMac(SECRET, nonce, id, ts, text) });
   });
 });
 
@@ -206,7 +194,7 @@ describe('reconnect', () => {
     const { sock, results } = makeSocket();
     sock.start();
     last().handshake('01'.repeat(16));
-    const id = sock.send('inc')!;
+    const id = sock.act(say('inc'))!;
     const ts = Date.now();
     last().drop();
     vi.advanceTimersByTime(1000);
@@ -216,11 +204,11 @@ describe('reconnect', () => {
     const resent = ws2.sends();
     expect(resent).toHaveLength(1);
     expect(resent[0]).toEqual({
-      type: 'send',
+      type: 'act',
       id,
       ts,
-      text: 'inc',
-      mac: sendMac(SECRET, nonce2, id, ts, 'inc'),
+      ...say('inc'),
+      mac: actMac(SECRET, nonce2, id, ts, say('inc')),
     });
     ws2.frame({ type: 'send_result', id, outcome: 'sent' });
     // A duplicate replay of the stored result must not be reported twice.
@@ -233,36 +221,56 @@ describe('reconnect', () => {
     expect(last().sends()).toHaveLength(0);
   });
 
-  it('does not resend after the 10s window', () => {
+  it('one that never left is given up after 10s and never sent later', () => {
     localStorage.setItem(SECRET_KEY, SECRET);
-    const { sock } = makeSocket();
+    const { sock, results } = makeSocket();
     sock.start();
-    last().handshake('01'.repeat(16));
-    sock.send('late');
-    last().drop();
-    // Stay offline past the window.
-    vi.advanceTimersByTime(1000);
-    last().drop();
-    vi.advanceTimersByTime(2000);
-    last().drop();
-    vi.advanceTimersByTime(4000);
-    last().drop();
-    vi.advanceTimersByTime(8000);
+    const id = sock.act(say('late'));
+    vi.advanceTimersByTime(10_000);
+    expect(results).toEqual([{ id, outcome: 'not_sent', reason: 'no_connection' }]);
     last().handshake('04'.repeat(16));
     expect(last().sends()).toHaveLength(0);
   });
 
-  it('a cancelled send is not resent', () => {
+  it('one that is held is asked about again however long the phone slept', () => {
+    localStorage.setItem(SECRET_KEY, SECRET);
+    const { sock, results } = makeSocket();
+    sock.start();
+    last().handshake('01'.repeat(16));
+    const id = sock.act(say('hi'))!;
+    last().frame({ type: 'send_result', id, outcome: 'held' });
+    last().drop();
+    vi.advanceTimersByTime(1000);
+    const asleep = last();
+    vi.advanceTimersByTime(40_000);
+    asleep.handshake('02'.repeat(16));
+    expect(asleep.sends().map((f) => f.id)).toEqual([id]);
+    asleep.frame({ type: 'send_result', id, outcome: 'sent' });
+    expect(results.map((r) => r.outcome)).toEqual(['held', 'sent']);
+  });
+
+  it('when the PC has forgotten it, nobody knows whether it was said', () => {
+    localStorage.setItem(SECRET_KEY, SECRET);
+    const { sock, results } = makeSocket();
+    sock.start();
+    last().handshake('01'.repeat(16));
+    const id = sock.act(say('hi'))!;
+    last().drop();
+    vi.advanceTimersByTime(1000);
+    last().handshake('02'.repeat(16));
+    last().frame({ type: 'send_result', id, outcome: 'not_sent', reason: 'stale' });
+    expect(results).toEqual([{ id, outcome: 'not_sent', reason: 'lost_touch' }]);
+  });
+
+  it('wake connects at once', () => {
     localStorage.setItem(SECRET_KEY, SECRET);
     const { sock } = makeSocket();
     sock.start();
-    last().handshake('01'.repeat(16));
-    const id = sock.send('nvm')!;
     last().drop();
-    sock.cancel(id);
-    vi.advanceTimersByTime(1000);
-    last().handshake('05'.repeat(16));
-    expect(last().sends()).toHaveLength(0);
+    sock.wake();
+    expect(MockWS.instances).toHaveLength(2);
+    vi.advanceTimersByTime(5000);
+    expect(MockWS.instances).toHaveLength(2);
   });
 });
 
@@ -273,7 +281,7 @@ describe('not paired', () => {
     expect(states).toEqual(['not_paired']);
     vi.advanceTimersByTime(60_000);
     expect(MockWS.instances).toHaveLength(0);
-    expect(sock.send('x')).toBeNull();
+    expect(sock.act(say('x'))).toBeNull();
   });
 
   it('on close 1008, clears the secret and stops retrying', () => {
@@ -309,9 +317,9 @@ describe('not paired', () => {
     const { sock, results } = makeSocket();
     sock.start();
     last().handshake('ee'.repeat(16));
-    const id = sock.send('/g hi');
+    const id = sock.act(say('/g hi'));
     expect(id).not.toBeNull();
     last().drop(1008);
-    expect(results).toEqual([{ id, outcome: 'not_sent', reason: 'no_connection' }]);
+    expect(results).toEqual([{ id, outcome: 'not_sent', reason: 'lost_touch' }]);
   });
 });

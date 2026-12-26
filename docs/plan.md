@@ -216,3 +216,17 @@ Rough size: 1,200 to 1,700 new or changed lines plus tests, keeping about 4,000 
   Battle.net and the game were ended in the same second. Very likely cause: Git Bash's `timeout` ends a
   program with its children, found by parent process number. Battle.net's own parent was long gone, and
   Windows had probably given its number to one of the many processes the tests start.
+
+### 2026-12-26, stage 2 is written
+
+- **First features, as the owner asked:** party chat, and a list of 58 of the game's own emotes, beside
+  say, whisper, guild, raid and yell. Every emote name was checked against Blizzard's list.
+- **Party, whisper, guild, raid and emotes are sent at once; say and yell wait for a button press.**
+  Party and emotes have not been tried in the real game yet. If the game blocks one without a press,
+  the add-on holds it for the next button by itself.
+- **300 letters for each run of the game**, not 40, and several messages can share one.
+- **The phone comes in over Tailscale** (the owner's decision). The program listens on this PC only. The
+  Tailscale node in the owner's WSL passes HTTPS to it, so nothing is open on the home network or
+  the internet, and the pairing key is still needed. No UDP is involved: it is an ordinary web page.
+- The stage 1 test program is gone from the tree; commit `bd34c2a` has it.
+- `test/whisperstone` runs the real add-on and the real program against a pretend game.

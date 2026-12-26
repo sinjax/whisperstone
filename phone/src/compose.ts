@@ -1,482 +1,296 @@
-// Compose bar: textarea, live UTF-8 byte counter, Send/Cancel and send state.
-//
-// States: composing → sending → sent (box cleared) | not_sent(reason) (text
-// kept). sending times out after 10 s into not_sent(no_connection).
-//
-// Two modes: chat (one line into WoW's chat box, 255 bytes) and paste (any
-// text, newlines kept, into whichever WoW text box is selected, e.g. a
-// WeakAura import). Each mode keeps its own draft.
+// Writing side of the page: pick a channel, write, send. Each message gets its own line
+// above the box until the game has shown it, so the next one can be written meanwhile.
 import { WOW_COLORS } from './channels';
+import { EMOTES } from './emotes';
 import { utf8Length } from './hmac';
-import {
-  MAX_MESSAGE_BYTES,
-  MAX_PASTE_BYTES,
-  SEND_WINDOW_MS,
-  type Channel,
-  type SendMode,
-  type SendResult,
-} from './types';
-
-export type ComposeState = 'composing' | 'sending' | 'sent' | 'not_sent';
+import { MAX_MESSAGE_BYTES, type Action, type Channel, type Kind, type SendResult } from './types';
 
 export interface ComposeDeps {
-  /** Queue text for sending; returns the send id, or null if it can't be sent at all. */
-  send(text: string, mode: SendMode): string | null;
-  /** Stop tracking a send (no resend, result ignored). */
-  cancel(id: string): void;
+  /** Send an action; returns its id, or null when it can't be sent at all. */
+  act(action: Action): string | null;
 }
 
-/** Plain-language copy for each not_sent reason (KTD7) plus the phone's own no_connection. */
 export const REASON_COPY: Record<string, string> = {
-  not_focused: "WoW isn't in front — tap back into the game",
-  focus_lost: 'WoW lost focus mid-send — try again',
-  too_long: 'Message too long — shorten it',
-  invalid_text: "Can't send empty text or line breaks",
-  input_unavailable: 'Deck keyboard unavailable — re-run the installer',
-  stale: 'Took too long — try again',
-  no_connection: 'Not connected to your Deck',
+  no_connection: "your PC can't be reached",
+  lost_touch: 'the connection dropped, so check the chat before sending it again',
+  no_game: "the game isn't connected",
+  locked: 'the game has locked chat here',
+  no_group: "you're not in a group",
+  no_guild: "you're not in a guild",
+  no_player: 'nobody by that name is online',
+  expired: 'no button was pressed in time',
+  refused: "the game wouldn't send it",
+  unseen: "it never showed in the game's chat, so check before sending it again",
+  too_long: "it's too long",
+  invalid_text: "the game can't take that text",
+  stale: "it took too long, or your phone's clock is wrong",
 };
 
-const NEWLINES = new RegExp('\\r\\n|[\\r\\n\\u2028\\u2029\\u0085]', 'g');
-/** A reply prefill with nothing typed after it, e.g. "/w Thrall-Doomhowl ". */
-const PREFILL_ONLY = /^\/w \S+ ?$/;
-/** A leading WoW chat command that picks the channel, e.g. "/g " or "/w Name ". */
-const CHANNEL_PREFIX =
-  /^\/(?:(?:w|whisper|t|tell)\s+\S+|g|guild|p|party|ra|raid|r|reply|s|say|y|yell|o|officer|i|instance)(?:\s+|$)/i;
-
-interface Shortcut {
-  key: 'guild' | 'party' | 'raid' | 'reply';
-  label: string;
-  channel: Channel;
-}
-/** Shortcut chips above the box, each in its WoW channel color. */
-const SHORTCUTS: Shortcut[] = [
-  { key: 'guild', label: 'Guild', channel: 'guild' },
-  { key: 'party', label: 'Party', channel: 'party' },
-  { key: 'raid', label: 'Raid', channel: 'raid' },
-  { key: 'reply', label: 'Reply', channel: 'whisper' },
+type ChatKind = Exclude<Kind, 'EMOTE' | 'CANCEL'>;
+const CHANNELS: { kind: ChatKind; label: string; channel: Channel }[] = [
+  { kind: 'SAY', label: 'Say', channel: 'say' },
+  { kind: 'PARTY', label: 'Party', channel: 'party' },
+  { kind: 'WHISPER', label: 'Whisper', channel: 'whisper' },
+  { kind: 'GUILD', label: 'Guild', channel: 'guild' },
+  { kind: 'RAID', label: 'Raid', channel: 'raid' },
+  { kind: 'YELL', label: 'Yell', channel: 'yell' },
 ];
-const FIXED_PREFIX: Record<Exclude<Shortcut['key'], 'reply'>, string> = {
-  guild: '/g ',
-  party: '/p ',
-  raid: '/ra ',
-};
+const channelOf = (kind: ChatKind) => CHANNELS.find((c) => c.kind === kind)!;
 
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  cls: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
+/** The game's own commands for picking a channel, for hands that type them anyway. */
+const COMMANDS: Record<string, ChatKind> = {
+  s: 'SAY', say: 'SAY', y: 'YELL', yell: 'YELL', p: 'PARTY', party: 'PARTY', g: 'GUILD', guild: 'GUILD',
+  ra: 'RAID', raid: 'RAID', w: 'WHISPER', whisper: 'WHISPER', t: 'WHISPER', tell: 'WHISPER', r: 'WHISPER', reply: 'WHISPER',
+};
+const NEWLINES = /\r\n|[\r\n\u2028\u2029\u0085]/g;
+/** Show the byte count only when the end is near. */
+const COUNT_FROM = 200;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   e.className = cls;
   if (text !== undefined) e.textContent = text;
   return e;
 }
 
-/** Byte counts as people read them: "812 B", "14.2 KB". */
-export function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+function button(cls: string, text: string, onClick: () => void): HTMLButtonElement {
+  const b = el('button', cls, text);
+  b.type = 'button';
+  // Keep the keyboard up: a tap must not take focus from the box.
+  b.addEventListener('pointerdown', (ev) => ev.preventDefault());
+  b.addEventListener('click', onClick);
+  return b;
 }
 
-function tooLongCopy(over: number, mode: SendMode): string {
-  if (mode === 'paste') return `Too long — remove ${formatSize(over)}`;
-  return `Too long — remove ${over} ${over === 1 ? 'byte' : 'bytes'}`;
+interface Outgoing {
+  action: Action;
+  label: string;
+  row: HTMLElement;
 }
-
-const PLACEHOLDER: Record<SendMode, string> = {
-  chat: 'Say something…',
-  paste: 'Paste a WeakAura string or any text. In WoW, click the box it goes in first.',
-};
 
 export class Compose {
-  readonly root: HTMLElement;
-  readonly textarea: HTMLTextAreaElement;
+  readonly root = el('div', 'compose');
+  readonly outbox = el('ul', 'outbox');
+  readonly emotes = el('div', 'emotes');
+  readonly to = el('input', 'compose-to');
+  readonly textarea = el('textarea', 'compose-input');
+  readonly counter = el('div', 'compose-counter');
   readonly sendButton: HTMLButtonElement;
-  readonly cancelButton: HTMLButtonElement;
-  readonly counter: HTMLElement;
-  readonly warning: HTMLElement;
-  readonly notice: HTMLElement;
-  readonly confirmBox: HTMLElement;
-  readonly confirmText: HTMLElement;
-  readonly confirmYes: HTMLButtonElement;
-  readonly confirmNo: HTMLButtonElement;
-  readonly shortcuts: Record<Shortcut['key'], HTMLButtonElement>;
-  readonly modeButtons: Record<SendMode, HTMLButtonElement>;
-  readonly clearButton: HTMLButtonElement;
-  private readonly shortcutRow: HTMLElement;
+  readonly emoteButton: HTMLButtonElement;
+  readonly chips = {} as Record<ChatKind, HTMLButtonElement>;
+  private readonly toRow = el('label', 'compose-to-row', 'To');
 
-  state: ComposeState = 'composing';
-  mode: SendMode = 'chat';
-  private readonly drafts: Record<SendMode, string> = { chat: '', paste: '' };
-  reason: string | null = null;
-  private pendingId: string | null = null;
-  private timeout: ReturnType<typeof setTimeout> | null = null;
-  private pendingReply: string | null = null;
-  /** Last player who whispered us, as "Name" or "Name-Realm". */
-  private replyTarget: string | null = null;
+  kind: ChatKind = 'SAY';
+  private lastWhisperer = '';
+  private readonly out = new Map<string, Outgoing>();
 
   constructor(
     host: HTMLElement,
     private readonly deps: ComposeDeps,
   ) {
-    this.root = el('div', 'compose');
+    this.outbox.setAttribute('aria-live', 'polite');
+    this.outbox.setAttribute('aria-label', 'Messages on their way');
 
-    this.confirmBox = el('div', 'compose-confirm');
-    this.confirmBox.hidden = true;
-    this.confirmBox.setAttribute('role', 'alertdialog');
-    this.confirmText = el('span', 'compose-confirm-text');
-    this.confirmYes = el('button', 'btn btn-small tap', 'Yes');
-    this.confirmNo = el('button', 'btn btn-small btn-quiet tap', 'No');
-    for (const b of [this.confirmYes, this.confirmNo]) b.type = 'button';
-    const confirmButtons = el('span', 'compose-confirm-buttons');
-    confirmButtons.append(this.confirmYes, this.confirmNo);
-    this.confirmBox.append(this.confirmText, confirmButtons);
-
-    this.notice = el('div', 'compose-notice');
-    this.notice.setAttribute('role', 'status');
-    this.notice.setAttribute('aria-live', 'polite');
-    this.notice.hidden = true;
-
-    const shortcutRow = el('div', 'compose-shortcuts');
-    shortcutRow.setAttribute('role', 'group');
-    shortcutRow.setAttribute('aria-label', 'Channel shortcuts');
-    const chips = {} as Record<Shortcut['key'], HTMLButtonElement>;
-    for (const sc of SHORTCUTS) {
-      const b = el('button', 'chip', sc.label);
-      b.type = 'button';
-      b.dataset.key = sc.key;
-      b.style.setProperty('--chip', WOW_COLORS[sc.channel]);
-      // Keep the keyboard up: don't move focus off the box on tap.
-      b.addEventListener('pointerdown', (ev) => ev.preventDefault());
-      b.addEventListener('click', () => this.useShortcut(sc.key));
-      chips[sc.key] = b;
-      shortcutRow.append(b);
+    const chips = el('div', 'compose-shortcuts');
+    chips.setAttribute('role', 'group');
+    chips.setAttribute('aria-label', 'Channel');
+    for (const { kind, label, channel } of CHANNELS) {
+      const chip = button('chip', label, () => this.choose(kind));
+      chip.style.setProperty('--chip', WOW_COLORS[channel]);
+      this.chips[kind] = chip;
+      chips.append(chip);
     }
-    this.shortcuts = chips;
-    this.shortcutRow = shortcutRow;
 
-    const row = el('div', 'compose-row');
-    this.textarea = el('textarea', 'compose-input');
-    this.textarea.rows = 2;
-    this.textarea.placeholder = PLACEHOLDER.chat;
+    this.to.type = 'text';
+    this.to.placeholder = 'Full name, with the surname';
+    this.to.autocomplete = 'off';
+    this.to.spellcheck = false;
+    this.to.maxLength = 60;
+    this.toRow.append(this.to);
+    this.to.addEventListener('input', () => this.refresh());
+    this.to.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !ev.isComposing) {
+        ev.preventDefault();
+        this.textarea.focus();
+      }
+    });
+
+    this.buildEmotes();
+    this.emoteButton = button('btn btn-quiet btn-emote tap', '🙂', () => this.toggleEmotes(!!this.emotes.hidden));
+    this.emoteButton.setAttribute('aria-label', 'Emotes');
+
+    this.textarea.rows = 1;
     this.textarea.setAttribute('aria-label', 'Message');
-    this.textarea.setAttribute('enterkeyhint', 'done');
+    this.textarea.setAttribute('enterkeyhint', 'send');
     this.textarea.autocapitalize = 'sentences';
-    this.textarea.spellcheck = true;
-
-    const actions = el('div', 'compose-actions');
-    this.sendButton = el('button', 'btn btn-send tap', 'Send');
-    this.sendButton.type = 'button';
-    this.cancelButton = el('button', 'btn btn-quiet tap', 'Cancel');
-    this.cancelButton.type = 'button';
-    this.cancelButton.hidden = true;
-    this.clearButton = el('button', 'btn btn-quiet btn-small tap', 'Clear');
-    this.clearButton.type = 'button';
-    this.clearButton.hidden = true;
-    actions.append(this.sendButton, this.cancelButton, this.clearButton);
-    row.append(this.textarea, actions);
-
-    const modes = el('div', 'compose-modes');
-    modes.setAttribute('role', 'group');
-    modes.setAttribute('aria-label', 'Mode');
-    const modeButtons = {} as Record<SendMode, HTMLButtonElement>;
-    for (const [m, label] of [
-      ['chat', 'Chat'],
-      ['paste', 'Paste'],
-    ] as const) {
-      const b = el('button', 'mode', label);
-      b.type = 'button';
-      b.addEventListener('pointerdown', (ev) => ev.preventDefault());
-      b.addEventListener('click', () => this.setMode(m));
-      modeButtons[m] = b;
-      modes.append(b);
-    }
-    this.modeButtons = modeButtons;
-
-    const meta = el('div', 'compose-meta');
-    this.warning = el('span', 'compose-warning');
-    this.warning.hidden = true;
-    this.counter = el('span', 'compose-counter');
-    this.counter.setAttribute('aria-live', 'off');
-    meta.append(modes, this.warning, this.counter);
-
-    this.root.append(this.confirmBox, this.notice, shortcutRow, row, meta);
-    host.append(this.root);
-
-    this.textarea.addEventListener('keydown', (ev) => {
-      // In chat, Enter never inserts a newline and never sends: only the
-      // button sends. Paste mode keeps newlines.
-      if (ev.key === 'Enter' && this.mode === 'chat') ev.preventDefault();
-    });
     this.textarea.addEventListener('input', () => this.onInput());
-    this.sendButton.addEventListener('click', () => this.submit());
-    this.cancelButton.addEventListener('click', () => this.cancelSend());
-    this.clearButton.addEventListener('click', () => {
-      this.textarea.value = '';
-      this.toComposing();
-      this.textarea.focus();
-    });
-    this.confirmYes.addEventListener('click', () => {
-      const reply = this.pendingReply;
-      this.hideConfirm();
-      if (reply !== null) this.applyPrefill(reply);
-    });
-    this.confirmNo.addEventListener('click', () => {
-      this.hideConfirm();
-      this.textarea.focus();
+    this.textarea.addEventListener('focus', () => this.toggleEmotes(false));
+    this.textarea.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !ev.isComposing) {
+        ev.preventDefault();
+        this.submit();
+      }
     });
 
+    this.sendButton = button('btn btn-send tap', 'Send', () => this.submit());
+    const row = el('div', 'compose-row');
+    row.append(this.emoteButton, this.textarea, this.sendButton);
+    this.root.append(this.outbox, this.emotes, chips, this.toRow, row, this.counter);
+    host.append(this.root);
     this.refresh();
   }
 
-  get text(): string {
-    return this.textarea.value;
+  /** Answer this player. The words already in the box stay. */
+  replyTo(name: string): void {
+    this.to.value = name;
+    this.choose('WHISPER', name);
+    this.textarea.focus();
   }
 
-  set text(value: string) {
-    this.textarea.value = this.mode === 'chat' ? value.replace(NEWLINES, ' ') : value;
+  /** Whoever whispered last is who Whisper offers next. Never changes a name in use. */
+  setLastWhisperer(name: string): void {
+    this.lastWhisperer = name;
+  }
+
+  choose(kind: ChatKind, to?: string): void {
+    // A second tap on Whisper moves on to whoever whispered last.
+    if (kind === 'WHISPER' && to === undefined && this.lastWhisperer && (this.kind === kind || !this.to.value.trim())) {
+      this.to.value = this.lastWhisperer;
+    }
+    this.kind = kind;
+    this.toggleEmotes(false);
     this.refresh();
+    if (kind === 'WHISPER' && !this.to.value.trim()) this.to.focus();
   }
 
-  /** Bytes currently in the box, as WoW counts them. */
-  get bytes(): number {
-    return utf8Length(this.textarea.value);
+  handleResult(result: SendResult): void {
+    const item = this.out.get(result.id);
+    if (!item) return;
+    if (result.outcome === 'sent' || result.reason === 'cancelled') {
+      this.remove(result.id); // the chat shows it now
+    } else if (result.outcome === 'held') {
+      this.show(item, 'held', 'Press any button on your controller to send', [
+        button('btn btn-quiet btn-small', 'Cancel', () => this.deps.act({ kind: 'CANCEL', to: result.id, text: '' })),
+      ]);
+    } else {
+      this.failed(result.id, item, result.reason ?? '');
+    }
   }
 
-  private get limit(): number {
-    return this.mode === 'paste' ? MAX_PASTE_BYTES : MAX_MESSAGE_BYTES;
+  private failed(id: string, item: Outgoing, reason: string): void {
+    this.show(item, 'failed', `Not sent: ${REASON_COPY[reason] ?? 'something went wrong'}`, [
+      button('btn btn-quiet btn-small', 'Try again', () => {
+        this.remove(id);
+        this.send(item.action, item.label);
+      }),
+      button('btn btn-quiet btn-small', 'Dismiss', () => this.remove(id)),
+    ]);
   }
 
-  /** Switch between chat and paste. Each mode keeps its own draft. */
-  setMode(mode: SendMode): void {
-    if (mode === this.mode || this.state === 'sending') return;
-    this.drafts[this.mode] = this.textarea.value;
-    this.mode = mode;
-    this.textarea.value = this.drafts[mode];
-    const paste = mode === 'paste';
-    this.textarea.placeholder = PLACEHOLDER[mode];
-    this.textarea.rows = paste ? 5 : 2;
-    // WeakAura strings must not be autocorrected or capitalized.
-    this.textarea.autocapitalize = paste ? 'off' : 'sentences';
-    this.textarea.spellcheck = !paste;
-    this.textarea.setAttribute('autocorrect', paste ? 'off' : 'on');
-    this.textarea.setAttribute('enterkeyhint', paste ? 'enter' : 'done');
-    this.shortcutRow.hidden = paste;
-    this.hideConfirm();
-    this.toComposing();
+  private remove(id: string): void {
+    this.out.get(id)?.row.remove();
+    this.out.delete(id);
   }
 
-  /**
-   * Prefill a whisper reply to a player (R5). Replaces the box only when it's
-   * empty or holds just a /w prefill; otherwise asks first.
-   */
-  replyTo(sender: string, realm?: string): void {
-    if (this.state === 'sending') return;
-    this.setMode('chat');
-    const target = realm ? `${sender}-${realm}` : sender;
-    const prefill = `/w ${target} `;
-    const current = this.textarea.value;
-    if (current.trim() === '' || PREFILL_ONLY.test(current)) {
-      this.hideConfirm();
-      this.applyPrefill(prefill);
+  private show(item: Outgoing, state: string, note: string, buttons: HTMLElement[]): void {
+    item.row.dataset.state = state;
+    const words = el('div', 'outbox-words');
+    words.append(el('div', 'outbox-text', item.label), el('div', 'outbox-note', note));
+    item.row.replaceChildren(words, ...buttons);
+  }
+
+  private send(action: Action, label: string): void {
+    const item: Outgoing = { action, label, row: el('li', 'outbox-item') };
+    const color = action.kind === 'EMOTE' ? 'emote' : channelOf(action.kind as ChatKind).channel;
+    item.row.style.setProperty('--ch', WOW_COLORS[color]);
+    this.outbox.append(item.row);
+    const id = this.deps.act(action);
+    if (id === null) {
+      const local = `unsent-${Math.random()}`;
+      this.out.set(local, item);
+      this.failed(local, item, 'no_connection');
       return;
     }
-    this.pendingReply = prefill;
-    this.confirmText.textContent = `Replace draft with reply to ${sender}?`;
-    this.confirmBox.hidden = false;
+    this.out.set(id, item);
+    this.show(item, 'sending', 'Sending…', []);
   }
 
-  /** Remember the last player who whispered us, for the Reply shortcut. */
-  setReplyTarget(sender: string, realm?: string): void {
-    this.replyTarget = realm ? `${sender}-${realm}` : sender;
-    this.refresh();
-  }
-
-  /**
-   * Switch the message's channel: replace any leading channel command with
-   * the shortcut's, keeping what's been typed after it. Tapping the active
-   * shortcut again removes its prefix.
-   */
-  useShortcut(key: Shortcut['key']): void {
-    if (this.state === 'sending' || this.mode !== 'chat') return;
-    const prefix = this.shortcutPrefix(key);
-    if (prefix === null) return;
-    this.hideConfirm();
-    const current = this.textarea.value;
-    const body = current.replace(CHANNEL_PREFIX, '');
-    const active = this.activeShortcut() === key;
-    this.applyPrefill(active ? body : prefix + body);
-  }
-
-  private shortcutPrefix(key: Shortcut['key']): string | null {
-    if (key === 'reply') return this.replyTarget ? `/w ${this.replyTarget} ` : null;
-    return FIXED_PREFIX[key];
-  }
-
-  /** The shortcut whose prefix the message currently starts with, if any. */
-  private activeShortcut(): Shortcut['key'] | null {
-    const m = CHANNEL_PREFIX.exec(this.textarea.value);
-    if (!m) return null;
-    const cmd = m[0].trim().toLowerCase();
-    if (cmd === '/g' || cmd === '/guild') return 'guild';
-    if (cmd === '/p' || cmd === '/party') return 'party';
-    if (cmd === '/ra' || cmd === '/raid') return 'raid';
-    if (this.replyTarget && cmd === `/w ${this.replyTarget}`.toLowerCase()) return 'reply';
-    return null;
-  }
-
-  /** Apply a send_result from the socket. */
-  handleResult(result: SendResult): void {
-    if (this.state !== 'sending' || result.id !== this.pendingId) return;
-    this.finishPending();
-    if (result.outcome === 'sent') {
-      this.state = 'sent';
-      this.reason = null;
-      if (this.mode === 'paste') {
-        // Keep the text: if no box was selected in WoW, the paste went
-        // nowhere and the player will want to try again.
-        this.showNotice('Pasted into WoW. Nothing showed up? Click the box in WoW, then tap Paste again.', 'ok');
-      } else {
-        this.textarea.value = '';
-        this.showNotice('Sent', 'ok');
-      }
-    } else {
-      this.fail(result.reason ?? 'stale');
-    }
-    this.refresh();
-  }
-
-  private applyPrefill(prefill: string): void {
-    this.text = prefill;
-    if (this.state !== 'sending') this.toComposing();
-    this.textarea.focus();
-    const end = this.textarea.value.length;
-    this.textarea.setSelectionRange(end, end);
-  }
-
-  private hideConfirm(): void {
-    this.confirmBox.hidden = true;
-    this.pendingReply = null;
-  }
-
-  private onInput(): void {
-    const clean = this.mode === 'chat' ? this.textarea.value.replace(NEWLINES, ' ') : this.textarea.value;
-    if (clean !== this.textarea.value) {
-      const pos = this.textarea.selectionStart ?? clean.length;
-      this.textarea.value = clean;
-      this.textarea.setSelectionRange(pos, pos);
-    }
-    if (this.state === 'sent' || this.state === 'not_sent') this.toComposing();
-    this.refresh();
-  }
-
-  private toComposing(): void {
-    this.state = 'composing';
-    this.reason = null;
-    this.notice.hidden = true;
-    this.notice.textContent = '';
-    this.refresh();
+  private target(): string {
+    return this.kind === 'WHISPER' ? this.to.value.trim() : '';
   }
 
   private canSend(): boolean {
-    const t = this.textarea.value;
-    if (this.state === 'sending' || utf8Length(t) > this.limit) return false;
-    if (this.mode === 'paste') return t.trim() !== '';
-    // A bare channel prefix ("/g ") would leave WoW's chat box open in game.
-    return t.replace(CHANNEL_PREFIX, '').trim() !== '';
+    const text = this.textarea.value.trim();
+    if (!text || text.startsWith('/') || utf8Length(text) > MAX_MESSAGE_BYTES) return false;
+    return this.kind !== 'WHISPER' || this.target() !== '';
   }
 
   private submit(): void {
     if (!this.canSend()) return;
-    this.hideConfirm();
-    const text = this.textarea.value;
-    const id = this.deps.send(text, this.mode);
-    if (id === null) {
-      this.fail('no_connection');
-      this.refresh();
-      return;
-    }
-    this.pendingId = id;
-    this.state = 'sending';
-    this.reason = null;
-    this.showNotice(this.mode === 'paste' ? 'Pasting into WoW…' : 'Sending to WoW…', 'pending');
-    this.timeout = setTimeout(() => {
-      const pending = this.pendingId;
-      this.finishPending();
-      if (pending) this.deps.cancel(pending);
-      this.fail('no_connection');
-      this.refresh();
-    }, SEND_WINDOW_MS);
+    const text = this.textarea.value.trim();
+    const { kind } = this;
+    this.send({ kind, to: this.target(), text }, `${kind === 'WHISPER' ? `To ${this.target()}: ` : ''}${text}`);
+    this.textarea.value = '';
     this.refresh();
-  }
-
-  private cancelSend(): void {
-    if (this.state !== 'sending') return;
-    const pending = this.pendingId;
-    this.finishPending();
-    if (pending) this.deps.cancel(pending);
-    this.toComposing();
-    this.showNotice('Stopped waiting. If the Deck already got it, it will show in chat.', 'info');
     this.textarea.focus();
   }
 
-  private finishPending(): void {
-    if (this.timeout !== null) clearTimeout(this.timeout);
-    this.timeout = null;
-    this.pendingId = null;
-  }
-
-  private fail(reason: string): void {
-    this.state = 'not_sent';
-    this.reason = reason;
-    let copy = REASON_COPY[reason] ?? 'Something went wrong — try again';
-    if (reason === 'too_long') {
-      const over = this.bytes - this.limit;
-      if (over > 0) copy = tooLongCopy(over, this.mode);
+  private buildEmotes(): void {
+    this.emotes.hidden = true;
+    for (const { title, emotes } of EMOTES) {
+      const grid = el('div', 'emote-grid');
+      for (const e of emotes) {
+        const b = button('emote', '', () => {
+          this.toggleEmotes(false);
+          this.send({ kind: 'EMOTE', to: '', text: e.token }, `${e.icon} ${e.label}`);
+        });
+        const icon = el('span', 'emote-icon', e.icon);
+        icon.setAttribute('aria-hidden', 'true');
+        b.append(icon, el('span', 'emote-label', e.label));
+        b.dataset.token = e.token;
+        grid.append(b);
+      }
+      this.emotes.append(el('h2', 'emote-title', title), grid);
     }
-    this.showNotice(`Not sent — ${copy}`, 'error');
   }
 
-  private showNotice(text: string, kind: 'ok' | 'error' | 'pending' | 'info'): void {
-    this.notice.textContent = text;
-    this.notice.dataset.kind = kind;
-    this.notice.hidden = false;
+  private toggleEmotes(open: boolean): void {
+    if (open !== !!this.emotes.hidden) return;
+    this.emotes.hidden = !open;
+    this.emoteButton.setAttribute('aria-expanded', String(open));
+    if (open) this.textarea.blur(); // the keyboard would cover them
+  }
+
+  private onInput(): void {
+    const value = this.textarea.value.replace(NEWLINES, ' ');
+    if (value !== this.textarea.value) this.textarea.value = value;
+    const command = /^\/([a-z]+) (.*)$/i.exec(value);
+    const kind = command && COMMANDS[command[1].toLowerCase()];
+    if (command && kind) {
+      this.textarea.value = command[2];
+      this.choose(kind);
+    }
+    this.refresh();
   }
 
   private refresh(): void {
-    const bytes = this.bytes;
-    const over = bytes - this.limit;
-    const paste = this.mode === 'paste';
-    this.counter.textContent = paste
-      ? `${formatSize(bytes)} / ${formatSize(MAX_PASTE_BYTES)}`
-      : `${bytes}/${MAX_MESSAGE_BYTES}`;
-    this.counter.classList.toggle('over', over > 0);
-    this.warning.hidden = over <= 0;
-    this.warning.textContent = over > 0 ? tooLongCopy(over, this.mode) : '';
-    const sending = this.state === 'sending';
-    this.textarea.readOnly = sending;
+    const { channel, label } = channelOf(this.kind);
+    const to = this.target();
+    this.root.style.setProperty('--ch', WOW_COLORS[channel]);
+    for (const c of CHANNELS) this.chips[c.kind].setAttribute('aria-pressed', String(c.kind === this.kind));
+    this.toRow.hidden = this.kind !== 'WHISPER';
+    this.textarea.placeholder = this.kind === 'WHISPER' ? (to ? `Whisper to ${to}` : 'Whisper') : label;
+
+    const bytes = utf8Length(this.textarea.value.trim());
+    const over = bytes - MAX_MESSAGE_BYTES;
+    const command = this.textarea.value.trimStart().startsWith('/');
+    this.counter.hidden = !command && bytes < COUNT_FROM;
+    this.counter.classList.toggle('over', command || over > 0);
+    this.counter.textContent = command
+      ? "The game's / commands don't work from here"
+      : over > 0
+        ? `Too long by ${over}`
+        : `${bytes} / ${MAX_MESSAGE_BYTES}`;
     this.sendButton.disabled = !this.canSend();
-    const verb = paste ? 'Paste' : 'Send';
-    this.sendButton.textContent = sending ? `${paste ? 'Pasting' : 'Sending'}…` : verb;
-    this.cancelButton.hidden = !sending;
-    this.clearButton.hidden = !paste || sending || this.textarea.value === '';
-    for (const m of ['chat', 'paste'] as const) {
-      this.modeButtons[m].setAttribute('aria-pressed', String(this.mode === m));
-      this.modeButtons[m].disabled = sending && this.mode !== m;
-    }
-    this.root.dataset.mode = this.mode;
-    const active = this.activeShortcut();
-    for (const sc of SHORTCUTS) {
-      const b = this.shortcuts[sc.key];
-      b.disabled = sending || this.shortcutPrefix(sc.key) === null;
-      b.setAttribute('aria-pressed', String(active === sc.key));
-    }
-    const reply = this.shortcuts.reply;
-    const name = this.replyTarget?.split('-')[0];
-    reply.textContent = name ? `Reply ${name}` : 'Reply';
-    reply.title = name ? `Whisper ${this.replyTarget}` : 'No whispers yet';
-    this.root.dataset.state = this.state;
   }
 }

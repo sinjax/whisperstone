@@ -1,9 +1,9 @@
 {
-  "name": "deckchat-phone",
+  "name": "whisperstone-phone",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "DeckChat phone page: WoW-themed chat mirror and compose box served by the deckchat service on the Steam Deck.",
+  "description": "Whisperstone phone page: the game chat, and a box to answer it from.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

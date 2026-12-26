@@ -1,5 +1,6 @@
 // Wires the socket, chat list, compose bar and status line together.
 import './theme.css';
+import { displayName } from './channels';
 import { ChatView } from './chat';
 import { Compose } from './compose';
 import { DeckSocket, captureSecret, socketUrl, type ConnState } from './socket';
@@ -25,22 +26,19 @@ const renderStatus = () => {
 };
 
 // `socket` is declared below; these closures only run after it exists.
-const compose = new Compose(byId('compose-host'), {
-  send: (text, mode) => socket.send(text, mode),
-  cancel: (id) => socket.cancel(id),
-});
+const compose = new Compose(byId('compose-host'), { act: (action) => socket.act(action) });
 const chat = new ChatView(byId('chat-host'), {
   onTap: (m) => {
-    if (m.sender) compose.replyTo(m.sender, m.sender_realm);
+    if (m.sender) compose.replyTo(displayName(m));
   },
 });
 
-// The Reply shortcut targets whoever whispered us last.
+// Whisper offers whoever whispered us last.
 function isIncomingWhisper(m: Message): boolean {
   return m.channel === 'whisper' && !m.outgoing && !!m.sender;
 }
 function noteWhisper(m: Message): void {
-  if (isIncomingWhisper(m)) compose.setReplyTarget(m.sender!, m.sender_realm);
+  if (isIncomingWhisper(m)) compose.setLastWhisperer(displayName(m));
 }
 
 const socket = new DeckSocket({
@@ -75,6 +73,9 @@ const socket = new DeckSocket({
 
 renderStatus();
 socket.start();
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) socket.wake();
+});
 
 // Keep the app inside the visible viewport so the on-screen keyboard never
 // covers the newest message or the compose bar (R15).

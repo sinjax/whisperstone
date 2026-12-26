@@ -2,14 +2,19 @@
 -- corner, for a program on the PC to read. Painter after wow-ai's (MIT, see Codec.lua).
 --
 -- The payload is lines of text:
---   W1|token|boot|beat|next letter|flags|focus|job
---   seq|kind|...                      the newest records that fit, oldest first
+--   W2|token|boot|beat|next letter|flags
+--   seq|M|channel|1 if ours, whispered|sender|text
+--   seq|R|message id|what became of it
+--   seq|S|bells or nobells            whether letters work
+--   seq|X|letter|n|why                a letter that could not be read
 -- flags: C in combat, L chat lockdown, - neither.
 local _, ns = ...
 local Codec = ns.Codec
 
 local CELL, PER_ROW, MAX_ROWS = 4, 200, 12
 local MAX_BYTES = 800
+local SHOW_FOR = 0.4 -- seconds a record stays up before a waiting one may take its place
+local MAX_WAITING = 200
 local strip, cells, shown, frameId, ticker = nil, {}, nil, 0, nil
 
 local function ensure()
@@ -48,17 +53,35 @@ local function paint(payload)
 	strip:Show()
 end
 
-local function payload()
-	local flags = (InCombatLockdown() and "C" or "") .. (ns.Lockdown() and "L" or "")
-	local head = table.concat({ "W1", ns.db.token, ns.boot, math.floor(GetTime()), ns.db.nextLetter,
-		flags == "" and "-" or flags, ns.Focus(), ns.job or "-" }, "|")
-	local lines, size = {}, #head
-	for i = #ns.records, 1, -1 do
-		size = size + #ns.records[i] + 1
-		if size > MAX_BYTES then break end
-		table.insert(lines, 1, ns.records[i])
+-- Each record has a number, so a gap shows that one was lost.
+local seq, records, waiting = 0, {}, 0
+function ns.Record(kind, ...)
+	seq = seq + 1
+	local fields = { tostring(seq), kind }
+	for i = 1, select("#", ...) do
+		fields[#fields + 1] = (tostring((select(i, ...))):gsub("\n", " "))
 	end
-	table.insert(lines, 1, head)
+	local text = table.concat(fields, "|")
+	table.insert(records, { text = text })
+	waiting = waiting + #text + 1
+	if #records > MAX_WAITING then waiting = waiting - #table.remove(records, 1).text - 1 end
+end
+
+local function payload()
+	local now = GetTime()
+	local flags = (InCombatLockdown() and "C" or "") .. (ns.Lockdown() and "L" or "")
+	local head = table.concat({ "W2", ns.db.token, ns.boot, math.floor(now), ns.db.nextLetter,
+		flags == "" and "-" or flags }, "|")
+	while records[1] and #head + waiting > MAX_BYTES and records[1].since and now - records[1].since >= SHOW_FOR do
+		waiting = waiting - #table.remove(records, 1).text - 1
+	end
+	local lines, size = { head }, #head
+	for _, record in ipairs(records) do
+		size = size + #record.text + 1
+		if size > MAX_BYTES then break end
+		record.since = record.since or now
+		lines[#lines + 1] = record.text
+	end
 	return table.concat(lines, "\n")
 end
 

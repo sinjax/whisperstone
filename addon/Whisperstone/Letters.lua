@@ -1,14 +1,14 @@
 -- Letters: text from the PC into the game, with no key pressed.
 --
--- Whisperstone_L01 to L40 are load-on-demand add-ons that exist before the game
--- starts. probe.ps1 rewrites the Lua file in the next one, then rings its bell by
+-- Whisperstone_L001 to L300 are load-on-demand add-ons that exist before the game
+-- starts. The PC rewrites the Lua file in the next one, then rings its bell by
 -- putting back a sound file it had moved away. The game plays a file only if it was
 -- there at launch, and once played it stays playable until the game restarts
 -- (measured by wow-ai). So never ask about a bell until the PC has had time to move
 -- them away, and first ask about one that only shows whether it did.
 local _, ns = ...
 
-local COUNT = 40
+local COUNT = 300
 local PROOFS = 9
 local WAIT = 4 -- seconds for the PC to see the blocks and move the bells
 local PATH = "Interface\\AddOns\\Whisperstone\\"
@@ -30,7 +30,7 @@ local function check()
 	if n > COUNT or not playable(("bells\\%03d.wav"):format(n)) then return end
 	db.nextLetter = n + 1 -- first, so an error can't deliver a letter twice
 	Whisperstone_Letter = nil
-	local loaded, why = C_AddOns.LoadAddOn(("Whisperstone_L%02d"):format(n))
+	local loaded, why = C_AddOns.LoadAddOn(("Whisperstone_L%03d"):format(n))
 	local letter = Whisperstone_Letter
 	Whisperstone_Letter = nil
 	if not loaded then
@@ -39,10 +39,10 @@ local function check()
 		or type(letter.hex) ~= "string" then
 		ns.Record("X", "letter", n, "stale") -- written for another session: never use it
 	else
-		ns.Test.OnLetter(n, unhex(letter.hex))
+		ns.Chat.Deliver(unhex(letter.hex))
 	end
 	if db.nextLetter > COUNT then
-		ns.Print("All letters are used. Quit the game, let probe.ps1 put the bells back, start again.")
+		ns.Print("That was the last message this run of the game can take. Restart it to send more.")
 	end
 end
 
@@ -51,7 +51,6 @@ ns.Letters = {}
 local function listen()
 	if ticker then ticker:Cancel() end
 	ticker = C_Timer.NewTicker(0.25, check)
-	ns.lettersWork = true
 	ns.Record("S", "bells", (select(4, GetBuildInfo())))
 end
 
@@ -69,7 +68,6 @@ function ns.Letters.Start()
 	-- A new name for this session, so a letter from an older one is never used.
 	db.token = ("%04x"):format(math.random(0, 65535))
 	db.nextLetter, db.active, db.works = 1, true, nil
-	ns.lettersWork = nil
 	if ticker then ticker:Cancel() end
 	ticker = nil
 	ns.Strip.Start()
@@ -80,12 +78,12 @@ function ns.Letters.Start()
 		db.proof = (db.proof or 0) % PROOFS + 1
 		if playable(("ctl\\off%d.wav"):format(db.proof)) then
 			ns.Record("S", "nobells", (select(4, GetBuildInfo())))
-			ns.Print("The PC didn't answer. Is probe.ps1 running? Then /ws start again.")
+			ns.Print("The PC didn't answer. Is Whisperstone running there? Then /ws start again.")
 			return
 		end
 		if not playable("ctl\\on.wav") then
 			ns.Record("S", "nobells", (select(4, GetBuildInfo())))
-			ns.Print("The bells don't ring, so tests 2 and 3 can't run. Quit the game, let probe.ps1 put them back, start again.")
+			ns.Print("Your phone can read but not send. Restart the game to fix that.")
 			return
 		end
 		-- Bells rung earlier in this run of the game still play. Pass over them.
@@ -94,13 +92,13 @@ function ns.Letters.Start()
 		end
 		db.works = true
 		listen()
-		ns.Print(("Connected, with %d letters left."):format(COUNT + 1 - db.nextLetter))
+		ns.Print("Connected.")
 	end)
 end
 
 function ns.Letters.Stop()
 	if ticker then ticker:Cancel() end
 	ticker = nil
-	ns.db.active, ns.db.works, ns.lettersWork = nil, nil, nil
+	ns.db.active, ns.db.works = nil, nil
 	ns.Strip.Stop()
 end

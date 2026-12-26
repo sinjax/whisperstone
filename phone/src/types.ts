@@ -28,25 +28,29 @@ export interface Message {
 }
 
 export interface Status {
-  wow_focused: boolean;
-  log_fresh: boolean;
-  last_log_at?: string;
-  input_available: boolean;
-  instance_paused: boolean;
+  /** off: not running. waiting: can't be seen. deaf, full: can't receive until it restarts. */
+  game: 'off' | 'waiting' | 'ready' | 'deaf' | 'full';
+  /** The game has locked chat for add-ons. */
+  locked?: boolean;
 }
 
-export type NotSentReason =
-  | 'not_focused'
-  | 'focus_lost'
-  | 'too_long'
-  | 'invalid_text'
-  | 'input_unavailable'
-  | 'stale';
+export type Kind = 'SAY' | 'YELL' | 'WHISPER' | 'PARTY' | 'RAID' | 'GUILD' | 'EMOTE' | 'CANCEL';
+
+/** One thing to do in the game. */
+export interface Action {
+  kind: Kind;
+  /** The player to whisper, or the id to cancel; otherwise empty. */
+  to: string;
+  /** The message, or the emote's name in the game. */
+  text: string;
+}
 
 export interface SendResult {
   id: string;
-  outcome: 'sent' | 'not_sent';
-  reason?: NotSentReason | (string & {});
+  /** held isn't final: it waits for a button press in the game. */
+  outcome: 'sent' | 'not_sent' | 'held';
+  /** See REASON_COPY in compose.ts. */
+  reason?: string;
 }
 
 export type ServerFrame =
@@ -57,10 +61,5 @@ export type ServerFrame =
   | { type: 'status'; status: Status };
 
 export const MAX_MESSAGE_BYTES = 255;
-/** Paste mode limit (WeakAura strings etc.); matches protocol.MaxPasteBytes. */
-export const MAX_PASTE_BYTES = 192 * 1024;
-
-/** chat: one line through a clean chat box. paste: into the focused WoW text box, no Enter. */
-export type SendMode = 'chat' | 'paste';
 /** Server rejects a send whose ts is more than 10 s old; the phone resends only inside this window. */
 export const SEND_WINDOW_MS = 10_000;

@@ -52,6 +52,8 @@ type clientFrame struct {
 	ID   string `json:"id"`
 	TS   *int64 `json:"ts"`
 	Text string `json:"text"`
+	Kind string `json:"kind"` // act only
+	To   string `json:"to"`   // act only
 }
 
 // StatusRetry closes a session for a protocol problem that isn't a MAC
@@ -254,10 +256,15 @@ func (ss *session) handleFrame(ctx, sendCtx context.Context, key []byte, nonce s
 	}
 	var macInput func(nonce, id string, ts int64, text string) string
 	var deliver func(ctx context.Context, id, text string) protocol.SendResult
-	switch f.Type {
-	case "send":
+	act := f.Type == "act" && ss.srv.opts.Actor != nil
+	switch {
+	case act:
+		macInput = func(nonce, id string, ts int64, text string) string {
+			return actInput(nonce, id, ts, f.Kind, f.To, text)
+		}
+	case f.Type == "send" && ss.srv.opts.Sender != nil:
 		macInput, deliver = sendInput, ss.srv.opts.Sender.Send
-	case "paste":
+	case f.Type == "paste" && ss.srv.opts.Sender != nil:
 		macInput, deliver = pasteInput, ss.srv.opts.Sender.Paste
 	default:
 		ss.log.Debug("ignoring client frame", "type", f.Type)
@@ -274,12 +281,25 @@ func (ss *session) handleFrame(ctx, sendCtx context.Context, key []byte, nonce s
 	}
 	now := ss.srv.opts.Now()
 	skew := now.Sub(time.UnixMilli(*f.TS))
-	if skew > StaleAfter || skew < -StaleAfter {
+	stale := skew > StaleAfter || skew < -StaleAfter
+	if stale && !act {
 		ss.log.Info(f.Type+" rejected as stale", "id", f.ID)
 		return ss.write(ctx, sendResultFrame{Type: "send_result", ID: f.ID, Outcome: protocol.OutcomeNotSent, Reason: protocol.ReasonStale})
 	}
 	id, text := f.ID, f.Text
 	ss.log.Info(f.Type+" accepted", "id", id, "bytes", len(text))
+	if act {
+		// Following an action ends with the socket; the action itself carries on, and
+		// the same id picks it up again.
+		go ss.srv.opts.Actor.Act(ctx, id, protocol.Action{Kind: f.Kind, To: f.To, Text: text, Late: stale}, func(res protocol.SendResult) {
+			res.ID = id
+			select {
+			case results <- res:
+			case <-ctx.Done():
+			}
+		})
+		return nil
+	}
 	go func() {
 		res := deliver(sendCtx, id, text)
 		res.ID = id

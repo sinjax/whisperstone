@@ -36,6 +36,16 @@ func sendInput(nonce, id string, ts int64, text string) string {
 	return nonce + "|" + id + "|" + strconv.FormatInt(ts, 10) + "|" + text
 }
 
+// ActMAC returns hex(HMAC-SHA256(key, "act|" + nonce|id|ts|kind|to|text)). kind and to
+// can't hold a line break, so they are joined by one: no two actions share an input.
+func ActMAC(key []byte, nonce, id string, ts int64, kind, to, text string) string {
+	return macHex(key, actInput(nonce, id, ts, kind, to, text))
+}
+
+func actInput(nonce, id string, ts int64, kind, to, text string) string {
+	return "act|" + sendInput(nonce, id, ts, kind+"\n"+to+"\n"+text)
+}
+
 func macBytes(key []byte, input string) []byte {
 	m := hmac.New(sha256.New, key)
 	m.Write([]byte(input))

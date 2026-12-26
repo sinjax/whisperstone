@@ -3,6 +3,7 @@
 // The phone page is served over plain HTTP on the LAN, which is not a secure
 // context, so crypto.subtle and crypto.randomUUID are unavailable (plan KTD7).
 // crypto.getRandomValues is available on every origin and is used for IDs.
+import type { Action } from './types';
 
 const K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -119,16 +120,8 @@ export function authMac(secretHex: string, nonce: string): string {
   return bytesToHex(hmacSha256(hexToBytes(secretHex), utf8('auth|' + nonce)));
 }
 
-function sendInput(nonce: string, id: string, ts: number, text: string): string {
-  return `${nonce}|${id}|${Math.trunc(ts).toString(10)}|${text}`;
-}
-
-/** send frame MAC: HMAC(secret, nonce|id|ts|text). See docs/protocol.md. */
-export function sendMac(secretHex: string, nonce: string, id: string, ts: number, text: string): string {
-  return bytesToHex(hmacSha256(hexToBytes(secretHex), utf8(sendInput(nonce, id, ts, text))));
-}
-
-/** paste frame MAC: HMAC(secret, "paste|" + nonce|id|ts|text). See docs/protocol.md. */
-export function pasteMac(secretHex: string, nonce: string, id: string, ts: number, text: string): string {
-  return bytesToHex(hmacSha256(hexToBytes(secretHex), utf8('paste|' + sendInput(nonce, id, ts, text))));
+/** act frame MAC. kind and to never hold a line break, so no two actions share an input. */
+export function actMac(secretHex: string, nonce: string, id: string, ts: number, action: Action): string {
+  const input = `act|${nonce}|${id}|${ts}|${action.kind}\n${action.to}\n${action.text}`;
+  return bytesToHex(hmacSha256(hexToBytes(secretHex), utf8(input)));
 }

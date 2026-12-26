@@ -1,5 +1,5 @@
 /*
- * DeckChat phone theme: a clean, neutral dark messaging layout. The only WoW
+ * Whisperstone phone theme, from DeckChat: a clean, neutral dark messaging layout. The only WoW
  * styling kept is the chat text itself, which uses the game's channel colors
  * (channels.ts) and WoW's gold as the single accent. System fonts only.
  */
@@ -267,34 +267,12 @@ body {
 
 .compose-input:focus {
   outline: none;
-  border-color: rgba(255, 209, 0, 0.5);
-}
-
-.compose-input[readonly] {
-  opacity: 0.6;
-}
-
-.compose-actions {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.compose-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 6px;
-}
-
-.compose-meta:has(.compose-warning[hidden]) .compose-counter {
-  opacity: 0.7;
+  border-color: var(--ch);
 }
 
 .compose-counter {
-  margin-left: auto;
+  padding: 0 6px;
+  text-align: right;
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -302,47 +280,6 @@ body {
 
 .compose-counter.over {
   color: var(--bad);
-  opacity: 1;
-}
-
-.compose-warning {
-  font-size: 13px;
-  color: var(--bad);
-}
-
-.compose-notice {
-  padding: 0 6px;
-  font-size: 13px;
-  line-height: 1.35;
-  color: var(--muted);
-}
-
-.compose-notice[data-kind='error'] {
-  color: var(--bad);
-}
-
-.compose-notice[data-kind='ok'] {
-  color: var(--ok);
-}
-
-.compose-confirm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: var(--surface);
-  font-size: 14px;
-}
-
-.compose-confirm-text {
-  flex: 1 1 12em;
-}
-
-.compose-confirm-buttons {
-  display: flex;
-  gap: 6px;
 }
 
 /* ---------- Buttons ---------- */
@@ -491,42 +428,145 @@ body {
   outline-offset: 2px;
 }
 
-/* ---------- Chat / Paste toggle ---------- */
+/* ---------- To, messages on their way, emotes ---------- */
 
-.compose-modes {
-  display: inline-flex;
-  flex: none;
-  padding: 2px;
-  border-radius: 999px;
-  background: var(--surface-2);
+.compose-to-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 6px;
+  font-size: 14px;
+  color: var(--muted);
 }
 
-.mode {
-  min-height: 28px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 999px;
-  font: 600 12px var(--font);
+.compose-to {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 14px;
+  font: 16px var(--font);
+  color: var(--ch);
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  border-radius: 19px;
+}
+
+.compose-to:focus {
+  outline: none;
+  border-color: var(--ch);
+}
+
+.outbox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 30vh;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.outbox:empty {
+  display: none;
+}
+
+.outbox-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 8px 12px;
+  border-left: 3px solid var(--ch);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.outbox-words {
+  flex: 1;
+  min-width: 0;
+}
+
+.outbox-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  color: var(--ch);
+}
+
+.outbox-note {
+  font-size: 13px;
+  line-height: 1.35;
   color: var(--muted);
-  background: transparent;
+}
+
+.outbox-item[data-state='held'] .outbox-note {
+  color: var(--accent);
+}
+
+.outbox-item[data-state='failed'] .outbox-note {
+  color: var(--bad);
+}
+
+.btn-emote {
+  padding: 0;
+  font-size: 20px;
+}
+
+.btn-emote[aria-expanded='true'] {
+  background: var(--line);
+}
+
+.emotes {
+  max-height: 45vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.emote-title {
+  margin: 10px 6px 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.emote-title:first-child {
+  margin-top: 0;
+}
+
+.emote-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 6px;
+}
+
+.emote {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 68px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 14px;
+  font: 500 12px/1.2 var(--font);
+  color: var(--text);
+  background: var(--surface-2);
   cursor: pointer;
   touch-action: manipulation;
 }
 
-.mode[aria-pressed='true'] {
-  color: var(--text);
+.emote:active {
   background: var(--line);
 }
 
-.mode:disabled {
-  opacity: 0.4;
-  cursor: default;
+.emote:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
-/* Paste mode: a taller box in a monospace face, so long strings are easy to check. */
-.compose[data-mode='paste'] .compose-input {
-  border-radius: 14px;
-  font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  word-break: break-all;
-  max-height: 40vh;
+.emote-icon {
+  font-size: 24px;
+  line-height: 1;
 }

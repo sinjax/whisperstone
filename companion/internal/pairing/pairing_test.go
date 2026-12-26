@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -221,6 +222,9 @@ func TestLuaQuote(t *testing.T) {
 
 func assertMode(t *testing.T, path string, want os.FileMode) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		return // no such modes there; %LOCALAPPDATA% is the user's own
+	}
 	fi, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)

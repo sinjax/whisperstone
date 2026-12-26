@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -65,6 +66,12 @@ type Sender interface {
 	Paste(ctx context.Context, id, text string) protocol.SendResult
 }
 
+// Actor does things in the game and follows them (Whisperstone). update is called for
+// every change, the last one final.
+type Actor interface {
+	Act(ctx context.Context, id string, a protocol.Action, update func(protocol.SendResult))
+}
+
 // StatusSource reports service health for the phone status line.
 type StatusSource interface {
 	Status() protocol.Status
@@ -80,10 +87,13 @@ type SecretSource interface {
 type Options struct {
 	Feed   Feed
 	Sender Sender
+	Actor  Actor // if set, the phone sends actions; Sender may then be nil
 	Status StatusSource
 	Secret SecretSource
 	// Static is the built phone page; index.html at its root.
 	Static fs.FS
+	// Hosts are extra host names the page may be reached by (a private HTTPS name).
+	Hosts  []string
 	Logger *slog.Logger
 	Now    func() time.Time
 
@@ -103,7 +113,7 @@ type Server struct {
 	sessions map[*session]struct{}
 }
 
-// New builds a Server. Feed, Sender, Status and Secret are required.
+// New builds a Server. Feed, Status, Secret and one of Sender and Actor are required.
 func New(opts Options) *Server {
 	if opts.Logger == nil {
 		opts.Logger = slog.New(slog.DiscardHandler)
@@ -173,7 +183,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		if !allowedHost(r.Host) {
+		if !allowedHost(r.Host) && !slices.ContainsFunc(s.opts.Hosts, func(h string) bool { return strings.EqualFold(h, r.Host) }) {
 			s.log.Warn("rejected request for foreign host", "remote", r.RemoteAddr)
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return

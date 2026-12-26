@@ -8,3 +8,6 @@
 # generated at runtime on the Deck
 /addon/DeckChat/Pairing.lua
 .DS_Store
+# written by the program on the PC
+/addon/Whisperstone/Pairing.lua
+/companion/whisperstone.exe

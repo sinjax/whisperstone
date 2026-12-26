@@ -48,9 +48,9 @@ function setup() {
   const chatHost = document.createElement('div');
   const composeHost = document.createElement('div');
   document.body.append(chatHost, composeHost);
-  const compose = new Compose(composeHost, { send: () => 'id', cancel: () => {} });
+  const compose = new Compose(composeHost, { act: () => 'id' });
   const onTap = vi.fn((m: Message) => {
-    if (m.sender) compose.replyTo(m.sender, m.sender_realm);
+    if (m.sender) compose.replyTo(m.sender);
   });
   const chat = new ChatView(chatHost, { onTap });
   const layout = fakeLayout(chat.list);
@@ -109,20 +109,19 @@ describe('rendering', () => {
 });
 
 describe('tap to reply', () => {
-  it('Covers AE2. tapping a whisper from Thrall-Doomhowl prefills /w Thrall-Doomhowl with caret at end', () => {
+  it('tapping a whisper answers that player, surname and all', () => {
     const { chat, compose } = setup();
-    chat.add(msg({ channel: 'whisper', sender: 'Thrall', sender_realm: 'Doomhowl', text: 'need help?' }));
+    chat.add(msg({ channel: 'whisper', sender: 'First Last', text: 'need help?' }));
     tap(chat.list.querySelector('.msg-text')!);
-    expect(compose.text).toBe('/w Thrall-Doomhowl ');
-    expect(compose.textarea.selectionStart).toBe(compose.text.length);
+    expect(compose.to.value).toBe('First Last');
+    expect(compose.kind).toBe('WHISPER');
   });
 
   it('tapping a system message does nothing', () => {
-    const { chat, compose, onTap } = setup();
+    const { chat, onTap } = setup();
     chat.add(msg({ channel: 'system', sender: undefined, text: 'Thrall has come online.' }));
     tap(chat.list.querySelector('.msg')!);
     expect(onTap).not.toHaveBeenCalled();
-    expect(compose.text).toBe('');
   });
 
   it('a tap that moved more than 10px (a scroll) does not count', () => {
@@ -132,17 +131,6 @@ describe('tap to reply', () => {
     expect(onTap).not.toHaveBeenCalled();
     tap(chat.list.querySelector('.msg')!, 6);
     expect(onTap).toHaveBeenCalledTimes(1);
-  });
-
-  it('with a draft, shows the replace prompt and declining keeps the draft', () => {
-    const { chat, compose } = setup();
-    compose.text = 'on my way';
-    chat.add(msg({ channel: 'whisper', sender: 'Thrall', sender_realm: 'Doomhowl' }));
-    tap(chat.list.querySelector('.msg')!);
-    expect(compose.confirmBox.hidden).toBe(false);
-    expect(compose.confirmText.textContent).toBe('Replace draft with reply to Thrall?');
-    compose.confirmNo.click();
-    expect(compose.text).toBe('on my way');
   });
 });
 

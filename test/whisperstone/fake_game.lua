@@ -1,7 +1,8 @@
--- Just enough of the game to run the add-on outside it. test_stage1.py supplies
+-- Just enough of the game to run the add-on outside it. test_whisperstone.py supplies
 -- `host` (time and files) and drives it. Client rules here follow docs/plan.md.
-local G = { frames = {}, timers = {}, events = {}, said = {}, whispered = {}, prints = {}, bindings = {},
-	lockdown = false, combat = false, hardware = false, focus = nil, online = "Test_Person", played = {}, loaded = {} }
+local G = { frames = {}, timers = {}, events = {}, said = {}, prints = {},
+	lockdown = false, combat = false, hardware = false, group = false, emotePress = false,
+	online = "Test_Person", played = {}, loaded = {} }
 FAKE = G
 
 local Frame = {}
@@ -40,27 +41,21 @@ GetTime = function() return host.now() end
 GetBuildInfo = function() return "1.60.1", "71619", "x", 16001 end
 GetPhysicalScreenSize = function() return 2560, 1600 end
 InCombatLockdown = function() return G.combat end
-IsInInstance = function() return G.lockdown, G.lockdown and "party" or "none" end
 -- As in WoW Forever: the surname comes separately, and a whisper needs both names.
 UnitName = function() return "Test", "Person" end
 Constants = { CharacterNameSeparatorConsts = { CHARACTERNAME_SURNAME_SEPARATOR = "_" } }
 ERR_CHAT_PLAYER_NOT_FOUND_S = "No player named '%s' is currently playing."
-GetCurrentKeyBoardFocus = function() return G.focus end
-SetOverrideBinding = function(_, _, key, action) assert(not G.combat); G.bindings[key] = action end
-SetOverrideBindingClick = function(_, _, key, button) assert(not G.combat); G.bindings[key] = button end
+IsInGroup = function(category) return G.group and category == nil end
+IsInRaid = function() return false end
+IsInGuild = function() return true end
+LE_PARTY_CATEGORY_INSTANCE = 2
+UISpecialFrames = {}
+UnitGUID = function() return "me" end
 StopSound = function() end
 
 local SEALED = newproxy()
 G.SEALED = SEALED
 issecretvalue = function(v) return v == SEALED end
-
-function hooksecurefunc(name, fn)
-	local original = _G[name]
-	_G[name] = function(...) original(...); fn(...) end
-end
-G.jumps = 0
-function JumpOrAscendStart() G.jumps = G.jumps + 1 end
-function UseAction() end
 
 C_Timer = {}
 function C_Timer.After(delay, fn) table.insert(G.timers, { at = host.now() + delay, fn = fn }) end
@@ -97,26 +92,35 @@ function G.Fire(event, ...)
 	end
 end
 
+-- Who says what is in G.said as "KIND target: text". Echoes come a moment later.
+local function show(line, event, text, sender, guid)
+	table.insert(G.said, line)
+	C_Timer.After(0.1, function()
+		if G.lockdown then text, sender, guid = SEALED, SEALED, SEALED end
+		G.Fire(event, text, sender, "", "", "", "", 0, 0, "", 0, 0, guid)
+	end)
+end
+
 C_ChatInfo = { InChatMessagingLockdown = function() return G.lockdown end }
 function C_ChatInfo.SendChatMessage(text, kind, _, target)
 	assert(#text <= 255)
 	if G.lockdown or (kind == "SAY" and not G.hardware) then
-		G.Fire("ADDON_ACTION_BLOCKED", "Whisperstone", "SendChatMessage")
-	elseif kind == "SAY" then
-		G.Say(text)
+		return G.Fire("ADDON_ACTION_BLOCKED", "Whisperstone", "SendChatMessage")
+	elseif kind ~= "WHISPER" then
+		return show(kind .. ": " .. text, "CHAT_MSG_" .. kind, text, "Test_Person", "me")
 	elseif target ~= G.online then
-		assert(kind == "WHISPER")
-		G.Fire("CHAT_MSG_SYSTEM", ERR_CHAT_PLAYER_NOT_FOUND_S:format(target))
-	else
-		assert(kind == "WHISPER")
-		table.insert(G.whispered, text)
-		G.Fire("CHAT_MSG_WHISPER_INFORM", text, target)
+		return G.Fire("CHAT_MSG_SYSTEM", ERR_CHAT_PLAYER_NOT_FOUND_S:format(target))
 	end
+	show(kind .. " " .. target .. ": " .. text, "CHAT_MSG_WHISPER_INFORM", text, target, "them")
 end
-function G.Say(text)
-	table.insert(G.said, text)
-	G.Fire("CHAT_MSG_SAY", G.lockdown and SEALED or text, "Test Person")
+function C_ChatInfo.PerformEmote(token)
+	if G.emotePress and not G.hardware then
+		return G.Fire("ADDON_ACTION_BLOCKED", "Whisperstone", "PerformEmote")
+	end
+	show("EMOTE: " .. token, "CHAT_MSG_TEXT_EMOTE", "You wave.", "Test_Person", "me")
 end
+-- Somebody else speaks.
+function G.Hear(event, text, sender) G.Fire(event, text, sender, "", "", "", "", 0, 0, "", 0, 0, "them") end
 
 function G.Step()
 	local now, due = host.now(), {}
@@ -130,38 +134,6 @@ function G.Step()
 		end
 	end
 	for _, t in ipairs(due) do if not t.dead then t.fn() end end
-end
-
-local CHAT = { GetName = function() return "ChatFrame1EditBox" end }
-local MAIL = { GetName = function() return "SendMailNameEditBox" end }
-function G.OpenMail(open) G.focus = open and MAIL or nil end
-
--- Keys as probe.ps1 sends them.
-function G.Key(keys, clipboard)
-	G.hardware = true
-	if keys == "17+16+122" and not G.focus then
-		assert(G.bindings["CTRL-SHIFT-F11"] == "OPENCHAT")
-		G.focus, G.typed = CHAT, ""
-	elseif keys == "17+86" and G.focus then
-		assert(G.focus == CHAT, "pasted into the wrong box")
-		G.typed = G.typed .. clipboard
-	elseif keys == "13" then
-		assert(G.focus == CHAT, "Enter with no chat box")
-		G.focus = nil
-		G.Say((assert(G.typed:match("^/s (.+)$"))))
-	elseif keys == "17+18+16+123" then
-		for _, f in ipairs(G.frames) do
-			if f.shown and f.scripts.OnKeyDown then f.scripts.OnKeyDown(f, "F12") end
-		end
-		_G[G.bindings["CTRL-ALT-SHIFT-F12"]].scripts.OnClick()
-	end
-	G.hardware = false
-end
-
-function G.Jump()
-	G.hardware = true
-	JumpOrAscendStart()
-	G.hardware = false
 end
 
 -- A gamepad button, seen by every shown frame that listens for one.

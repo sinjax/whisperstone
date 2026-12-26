@@ -1,356 +1,158 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Compose, REASON_COPY } from './compose';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Compose } from './compose';
+import { EMOTES } from './emotes';
+import type { Action } from './types';
 
-function setup(sendImpl?: (text: string) => string | null) {
+let sent: Action[];
+let compose: Compose;
+let paired: boolean;
+
+beforeEach(() => {
   document.body.replaceChildren();
-  const host = document.createElement('div');
-  document.body.append(host);
-  const send = vi.fn(sendImpl ?? (() => 'id1'));
-  const cancel = vi.fn();
-  const c = new Compose(host, { send, cancel });
-  return { c, send, cancel, host };
+  sent = [];
+  paired = true;
+  compose = new Compose(document.body, {
+    act: (a) => (paired ? (sent.push(a), `id${sent.length}`) : null),
+  });
+});
+
+function type(text: string) {
+  compose.textarea.value = text;
+  compose.textarea.dispatchEvent(new Event('input'));
 }
+const rows = () => [...compose.outbox.children] as HTMLElement[];
+const press = (row: HTMLElement, label: string) =>
+  [...row.querySelectorAll('button')].find((b) => b.textContent === label)!.click();
 
-function type(c: Compose, text: string) {
-  c.textarea.value = text;
-  c.textarea.dispatchEvent(new Event('input', { bubbles: true }));
-}
-
-beforeEach(() => vi.useFakeTimers());
-afterEach(() => vi.useRealTimers());
-
-describe('byte limit (Covers AE3)', () => {
-  it('256 bytes (128 two-byte chars) disables Send and warns', () => {
-    const { c, send } = setup();
-    type(c, 'é'.repeat(128));
-    expect(c.counter.textContent).toBe('256/255');
-    expect(c.sendButton.disabled).toBe(true);
-    expect(c.warning.textContent).toBe('Too long — remove 1 byte');
-    expect(c.warning.hidden).toBe(false);
-    c.sendButton.click();
-    expect(send).not.toHaveBeenCalled();
+describe('sending', () => {
+  it('sends to the chosen channel and is ready for the next message at once', () => {
+    compose.chips.PARTY.click();
+    type(' inc left ');
+    compose.sendButton.click();
+    expect(sent).toEqual([{ kind: 'PARTY', to: '', text: 'inc left' }]);
+    expect(compose.textarea.value).toBe('');
+    expect(rows()[0].textContent).toContain('Sending');
+    compose.handleResult({ id: 'id1', outcome: 'sent' });
+    expect(rows()).toHaveLength(0);
   });
 
-  it('255 bytes enables Send', () => {
-    const { c } = setup();
-    type(c, 'é'.repeat(127) + 'a');
-    expect(c.counter.textContent).toBe('255/255');
-    expect(c.sendButton.disabled).toBe(false);
-    expect(c.warning.hidden).toBe(true);
+  it('Enter sends, but not while a keyboard is composing a word', () => {
+    type('hi');
+    compose.textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }));
+    expect(sent).toHaveLength(0);
+    compose.textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(sent).toEqual([{ kind: 'SAY', to: '', text: 'hi' }]);
   });
 
-  it('empty or whitespace-only text disables Send', () => {
-    const { c } = setup();
-    expect(c.sendButton.disabled).toBe(true);
-    type(c, '   ');
-    expect(c.sendButton.disabled).toBe(true);
-  });
-});
-
-describe('newlines', () => {
-  it('Enter inserts nothing and does not send', () => {
-    const { c, send } = setup();
-    type(c, 'hi');
-    const ev = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true, bubbles: true });
-    c.textarea.dispatchEvent(ev);
-    expect(ev.defaultPrevented).toBe(true);
-    expect(send).not.toHaveBeenCalled();
+  it('a held message says what to do and can be cancelled', () => {
+    type('hello');
+    compose.sendButton.click();
+    compose.handleResult({ id: 'id1', outcome: 'held' });
+    expect(rows()[0].textContent).toContain('Press any button');
+    press(rows()[0], 'Cancel');
+    expect(sent[1]).toEqual({ kind: 'CANCEL', to: 'id1', text: '' });
+    compose.handleResult({ id: 'id2', outcome: 'sent' }); // the cancel itself arrived
+    expect(rows()).toHaveLength(1);
+    compose.handleResult({ id: 'id1', outcome: 'not_sent', reason: 'cancelled' });
+    expect(rows()).toHaveLength(0);
   });
 
-  it('pasted or dictated newlines become spaces', () => {
-    const { c } = setup();
-    type(c, 'one\ntwo\r\nthree\u2028four');
-    expect(c.text).toBe('one two three four');
-  });
-});
-
-describe('send states', () => {
-  it('only the Send button sends; sending → sent clears the box', () => {
-    const { c, send } = setup();
-    type(c, 'brb');
-    c.sendButton.click();
-    expect(send).toHaveBeenCalledWith('brb', 'chat');
-    expect(c.state).toBe('sending');
-    expect(c.cancelButton.hidden).toBe(false);
-    c.handleResult({ id: 'id1', outcome: 'sent' });
-    expect(c.state).toBe('sent');
-    expect(c.text).toBe('');
+  it('a failed message says why and can be tried again', () => {
+    compose.chips.PARTY.click();
+    type('hello');
+    compose.sendButton.click();
+    compose.handleResult({ id: 'id1', outcome: 'not_sent', reason: 'no_group' });
+    expect(rows()[0].textContent).toContain("you're not in a group");
+    press(rows()[0], 'Try again');
+    expect(sent[1]).toEqual(sent[0]);
+    expect(rows()).toHaveLength(1);
+    compose.handleResult({ id: 'id2', outcome: 'not_sent', reason: 'no_group' });
+    press(rows()[0], 'Dismiss');
+    expect(rows()).toHaveLength(0);
   });
 
-  it('Covers AE4. not_sent not_focused keeps the text and shows the reason', () => {
-    const { c } = setup();
-    type(c, '/p pulling');
-    c.sendButton.click();
-    c.handleResult({ id: 'id1', outcome: 'not_sent', reason: 'not_focused' });
-    expect(c.state).toBe('not_sent');
-    expect(c.text).toBe('/p pulling');
-    expect(c.notice.textContent).toContain("WoW isn't in front — tap back into the game");
+  it('keeps the words when nothing can be sent', () => {
+    paired = false;
+    type('hello');
+    compose.sendButton.click();
+    expect(rows()[0].textContent).toContain('hello');
+    expect(rows()[0].textContent).toContain("your PC can't be reached");
   });
 
-  const reasons: Array<[string, string]> = [
-    ['not_focused', "WoW isn't in front — tap back into the game"],
-    ['focus_lost', 'WoW lost focus mid-send — try again'],
-    ['invalid_text', "Can't send empty text or line breaks"],
-    ['input_unavailable', 'Deck keyboard unavailable — re-run the installer'],
-    ['stale', 'Took too long — try again'],
-    ['no_connection', 'Not connected to your Deck'],
-  ];
-  for (const [reason, copy] of reasons) {
-    it(`not_sent ${reason} shows "${copy}" and keeps the text`, () => {
-      expect(REASON_COPY[reason]).toBe(copy);
-      const { c } = setup();
-      type(c, 'hello');
-      c.sendButton.click();
-      c.handleResult({ id: 'id1', outcome: 'not_sent', reason });
-      expect(c.text).toBe('hello');
-      expect(c.notice.textContent).toContain(copy);
-    });
-  }
-
-  it('not_sent too_long shows how many bytes to remove', () => {
-    const { c } = setup();
-    type(c, 'hello');
-    c.sendButton.click();
-    c.handleResult({ id: 'id1', outcome: 'not_sent', reason: 'too_long' });
-    expect(c.text).toBe('hello');
-    expect(c.notice.textContent).toMatch(/too long/i);
-  });
-
-  it('times out after 10s into not_sent(no_connection), text restored, send cancelled', () => {
-    const { c, cancel } = setup();
-    type(c, 'anyone?');
-    c.sendButton.click();
-    vi.advanceTimersByTime(9_999);
-    expect(c.state).toBe('sending');
-    vi.advanceTimersByTime(1);
-    expect(c.state).toBe('not_sent');
-    expect(c.reason).toBe('no_connection');
-    expect(c.text).toBe('anyone?');
-    expect(c.notice.textContent).toContain('Not connected to your Deck');
-    expect(cancel).toHaveBeenCalledWith('id1');
-    // A late result is ignored.
-    c.handleResult({ id: 'id1', outcome: 'sent' });
-    expect(c.text).toBe('anyone?');
-  });
-
-  it('not paired (send returns null) is not_sent(no_connection) immediately', () => {
-    const { c } = setup(() => null);
-    type(c, 'x');
-    c.sendButton.click();
-    expect(c.state).toBe('not_sent');
-    expect(c.reason).toBe('no_connection');
-  });
-
-  it('Cancel while sending returns to composing with the text kept', () => {
-    const { c, cancel } = setup();
-    type(c, 'oops');
-    c.sendButton.click();
-    c.cancelButton.click();
-    expect(cancel).toHaveBeenCalledWith('id1');
-    expect(c.state).toBe('composing');
-    expect(c.text).toBe('oops');
-    expect(c.cancelButton.hidden).toBe(true);
-  });
-
-  it('ignores results for other ids', () => {
-    const { c } = setup();
-    type(c, 'x');
-    c.sendButton.click();
-    c.handleResult({ id: 'other', outcome: 'sent' });
-    expect(c.state).toBe('sending');
+  it('counts bytes, not letters', () => {
+    type('é'.repeat(127));
+    expect(compose.sendButton.disabled).toBe(false);
+    type('é'.repeat(128));
+    expect(compose.sendButton.disabled).toBe(true);
+    expect(compose.counter.textContent).toBe('Too long by 1');
   });
 });
 
-describe('replyTo', () => {
-  it('fills an empty box with /w Name-Realm and puts the caret at the end', () => {
-    const { c } = setup();
-    c.replyTo('Thrall', 'Doomhowl');
-    expect(c.text).toBe('/w Thrall-Doomhowl ');
-    expect(c.textarea.selectionStart).toBe('/w Thrall-Doomhowl '.length);
-    expect(c.textarea.selectionEnd).toBe('/w Thrall-Doomhowl '.length);
+describe('whispers', () => {
+  it('needs a name, and keeps a surname', () => {
+    compose.chips.WHISPER.click();
+    type('hi');
+    expect(compose.sendButton.disabled).toBe(true);
+    compose.to.value = ' First Last ';
+    compose.to.dispatchEvent(new Event('input'));
+    compose.sendButton.click();
+    expect(sent).toEqual([{ kind: 'WHISPER', to: 'First Last', text: 'hi' }]);
   });
 
-  it('omits the realm when absent and replaces a bare /w prefill', () => {
-    const { c } = setup();
-    c.replyTo('Thrall', 'Doomhowl');
-    c.replyTo('Jaina');
-    expect(c.text).toBe('/w Jaina ');
-    expect(c.confirmBox.hidden).toBe(true);
+  it('a new whisper never changes who is being answered', () => {
+    compose.replyTo('First Last');
+    compose.setLastWhisperer('Other Person');
+    type('for First');
+    compose.sendButton.click();
+    expect(sent[0].to).toBe('First Last');
+    compose.chips.WHISPER.click(); // a second tap does
+    expect(compose.to.value).toBe('Other Person');
   });
 
-  it('with a draft, asks first; declining keeps the draft', () => {
-    const { c } = setup();
-    type(c, 'half a thought');
-    c.replyTo('Thrall', 'Doomhowl');
-    expect(c.confirmBox.hidden).toBe(false);
-    expect(c.confirmBox.textContent).toContain('Replace draft with reply to Thrall?');
-    expect(c.text).toBe('half a thought');
-    c.confirmNo.click();
-    expect(c.confirmBox.hidden).toBe(true);
-    expect(c.text).toBe('half a thought');
-  });
-
-  it('with a draft, accepting replaces it', () => {
-    const { c } = setup();
-    type(c, '/w Thrall-Doomhowl see you');
-    c.replyTo('Jaina');
-    expect(c.confirmBox.hidden).toBe(false);
-    c.confirmYes.click();
-    expect(c.text).toBe('/w Jaina ');
+  it('answering keeps what was already typed', () => {
+    type('on my way');
+    compose.replyTo('First Last');
+    expect(compose.textarea.value).toBe('on my way');
+    expect(compose.kind).toBe('WHISPER');
   });
 });
 
-describe('touch targets', () => {
-  it('buttons carry the 44px target class', () => {
-    const { c } = setup();
-    for (const b of [c.sendButton, c.cancelButton, c.confirmYes, c.confirmNo]) {
-      expect(b.classList.contains('tap')).toBe(true);
-    }
+describe('slash commands', () => {
+  it('ones that pick a channel do', () => {
+    type('/p hello');
+    expect(compose.kind).toBe('PARTY');
+    expect(compose.textarea.value).toBe('hello');
+  });
+
+  it('others are refused, not said out loud', () => {
+    type('/logout');
+    expect(compose.sendButton.disabled).toBe(true);
+    expect(compose.counter.hidden).toBe(false);
   });
 });
 
-describe('channel shortcuts', () => {
-  it('adds a channel prefix and keeps the typed text', () => {
-    const { c } = setup();
-    type(c, 'brb');
-    c.shortcuts.guild.click();
-    expect(c.text).toBe('/g brb');
-    expect(c.shortcuts.guild.getAttribute('aria-pressed')).toBe('true');
+describe('emotes', () => {
+  it('one tap sends one and puts the list away', () => {
+    expect(compose.emotes.hidden).toBe(true);
+    compose.emoteButton.click();
+    expect(compose.emotes.hidden).toBe(false);
+    compose.emotes.querySelector<HTMLButtonElement>('[data-token=WAVE]')!.click();
+    expect(sent).toEqual([{ kind: 'EMOTE', to: '', text: 'WAVE' }]);
+    expect(compose.emotes.hidden).toBe(true);
+    expect(rows()[0].textContent).toContain('Wave');
   });
 
-  it('swaps one channel prefix for another', () => {
-    const { c } = setup();
-    type(c, '/p pulling');
-    expect(c.shortcuts.party.getAttribute('aria-pressed')).toBe('true');
-    c.shortcuts.raid.click();
-    expect(c.text).toBe('/ra pulling');
-    expect(c.shortcuts.party.getAttribute('aria-pressed')).toBe('false');
-    expect(c.shortcuts.raid.getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('tapping the active shortcut removes its prefix', () => {
-    const { c } = setup();
-    type(c, '/guild hi all');
-    c.shortcuts.guild.click();
-    expect(c.text).toBe('hi all');
-  });
-
-  it('replaces a whisper prefix too', () => {
-    const { c } = setup();
-    type(c, '/w Thrall-Doomhowl hey');
-    c.shortcuts.guild.click();
-    expect(c.text).toBe('/g hey');
-  });
-
-  it('Reply is disabled until someone whispers, then targets them', () => {
-    const { c } = setup();
-    expect(c.shortcuts.reply.disabled).toBe(true);
-    c.setReplyTarget('Liraen', 'Mankrik');
-    expect(c.shortcuts.reply.disabled).toBe(false);
-    expect(c.shortcuts.reply.textContent).toBe('Reply Liraen');
-    type(c, '/g sure');
-    c.shortcuts.reply.click();
-    expect(c.text).toBe('/w Liraen-Mankrik sure');
-    expect(c.shortcuts.reply.getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('a bare channel prefix cannot be sent', () => {
-    const { c, send } = setup();
-    c.shortcuts.guild.click();
-    expect(c.text).toBe('/g ');
-    expect(c.sendButton.disabled).toBe(true);
-    c.sendButton.click();
-    expect(send).not.toHaveBeenCalled();
-    type(c, '/g hi');
-    expect(c.sendButton.disabled).toBe(false);
-  });
-
-  it('shortcuts are disabled while sending', () => {
-    const { c } = setup();
-    type(c, '/g hi');
-    c.sendButton.click();
-    expect(c.state).toBe('sending');
-    expect(c.shortcuts.guild.disabled).toBe(true);
-    c.shortcuts.party.click();
-    expect(c.text).toBe('/g hi');
+  it('each is listed once', () => {
+    const tokens = EMOTES.flatMap((g) => g.emotes.map((e) => e.token));
+    expect(new Set(tokens).size).toBe(tokens.length);
   });
 });
 
-describe('paste mode', () => {
-  const WA = '!WA:2!TzvBVTTrs4Fl' + 'x'.repeat(4000);
-
-  it('keeps newlines, skips the 255-byte limit and sends as paste', () => {
-    const { c, send } = setup();
-    c.setMode('paste');
-    type(c, WA + '\nsecond line');
-    expect(c.text).toBe(WA + '\nsecond line');
-    expect(c.sendButton.textContent).toBe('Paste');
-    expect(c.sendButton.disabled).toBe(false);
-    expect(c.counter.textContent).toBe('3.9 KB / 192 KB');
-    c.sendButton.click();
-    expect(send).toHaveBeenCalledWith(WA + '\nsecond line', 'paste');
-  });
-
-  it('keeps the text after a successful paste so it can be retried', () => {
-    const { c } = setup();
-    c.setMode('paste');
-    type(c, WA);
-    c.sendButton.click();
-    c.handleResult({ id: 'id1', outcome: 'sent' });
-    expect(c.text).toBe(WA);
-    expect(c.notice.textContent).toContain('Pasted into WoW');
-    expect(c.sendButton.disabled).toBe(false);
-    c.clearButton.click();
-    expect(c.text).toBe('');
-  });
-
-  it('blocks pastes over 192 KB', () => {
-    const { c, send } = setup();
-    c.setMode('paste');
-    type(c, 'a'.repeat(192 * 1024 + 2048));
-    expect(c.sendButton.disabled).toBe(true);
-    expect(c.warning.textContent).toBe('Too long — remove 2.0 KB');
-    c.sendButton.click();
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it('turns off autocorrect and hides the channel shortcuts', () => {
-    const { c } = setup();
-    c.setMode('paste');
-    expect(c.textarea.spellcheck).toBe(false);
-    expect(c.textarea.autocapitalize).toBe('off');
-    expect(c.shortcuts.guild.parentElement!.hidden).toBe(true);
-    c.setMode('chat');
-    expect(c.textarea.spellcheck).toBe(true);
-    expect(c.shortcuts.guild.parentElement!.hidden).toBe(false);
-  });
-
-  it('keeps a separate draft per mode', () => {
-    const { c } = setup();
-    type(c, 'brb');
-    c.setMode('paste');
-    expect(c.text).toBe('');
-    type(c, WA);
-    c.setMode('chat');
-    expect(c.text).toBe('brb');
-    c.setMode('paste');
-    expect(c.text).toBe(WA);
-  });
-
-  it('tapping a player to reply switches back to chat', () => {
-    const { c } = setup();
-    c.setMode('paste');
-    c.replyTo('Thrall', 'Doomhowl');
-    expect(c.mode).toBe('chat');
-    expect(c.text).toBe('/w Thrall-Doomhowl ');
-  });
-
-  it("can't switch modes mid-send", () => {
-    const { c } = setup();
-    type(c, 'hi');
-    c.sendButton.click();
-    c.setMode('paste');
-    expect(c.mode).toBe('chat');
-    expect(c.modeButtons.paste.disabled).toBe(true);
-  });
+it('chat text from other players is never treated as page code', () => {
+  const spy = vi.fn();
+  (window as any).pwned = spy;
+  compose.replyTo('<img src=x onerror=pwned()>');
+  type('<b>hi</b>');
+  compose.sendButton.click();
+  expect(compose.root.querySelector('img, b')).toBeNull();
 });

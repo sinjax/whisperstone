@@ -64,3 +64,12 @@ func TestPasteMACVector(t *testing.T) {
 		t.Fatalf("PasteMAC = %s, want %s", got, want)
 	}
 }
+
+// Same vector as phone/src/hmac.test.ts, computed with node:crypto.
+func TestActMACVector(t *testing.T) {
+	key := []byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}
+	got := ActMAC(key, "00112233445566778899aabbccddeeff", "abc123def4567890", 1763143331204, "WHISPER", "First Last", "héllo")
+	if want := "1131e54b37dc0b747dfc83ae99029b870834247c013e73c54e0ee03ebb2e1f21"; got != want {
+		t.Fatalf("ActMAC = %s, want %s", got, want)
+	}
+}

@@ -40,6 +40,8 @@ type Outcome string
 const (
 	OutcomeSent    Outcome = "sent"
 	OutcomeNotSent Outcome = "not_sent"
+	// OutcomeHeld is not final: the message waits for the player's next button press.
+	OutcomeHeld Outcome = "held"
 )
 
 // Reason explains a not_sent outcome. The set is closed (plan KTD7).
@@ -52,6 +54,17 @@ const (
 	ReasonInvalidText      Reason = "invalid_text"
 	ReasonInputUnavailable Reason = "input_unavailable"
 	ReasonStale            Reason = "stale"
+
+	// Whisperstone's, from the add-on itself.
+	ReasonNoGame    Reason = "no_game"  // the game isn't running, or can't be seen
+	ReasonLocked    Reason = "locked"   // the game has locked chat for add-ons
+	ReasonNoGroup   Reason = "no_group" // not in a party or raid
+	ReasonNoGuild   Reason = "no_guild"
+	ReasonNoPlayer  Reason = "no_player" // nobody of that name is online
+	ReasonExpired   Reason = "expired"   // no button was pressed in time
+	ReasonCancelled Reason = "cancelled"
+	ReasonRefused   Reason = "refused" // the game would not send it
+	ReasonUnseen    Reason = "unseen"  // handed over, but never seen in chat
 )
 
 // MaxMessageBytes is WoW's chat edit box limit in UTF-8 bytes.
@@ -79,6 +92,25 @@ type SendResult struct {
 	Reason  Reason  `json:"reason,omitempty"`
 }
 
+// Action is one thing to do in the game, from the phone.
+type Action struct {
+	Kind string // SAY, YELL, WHISPER, PARTY, RAID, GUILD, EMOTE or CANCEL
+	To   string // the player to whisper, or the id to cancel
+	Text string // the message, or the emote's name in the game
+	Late bool   // too old to start now; still good for asking what became of its id
+}
+
+// GameState says whether messages can reach the game.
+type GameState string
+
+const (
+	GameOff     GameState = "off"     // not running
+	GameWaiting GameState = "waiting" // running, but the add-on can't be seen
+	GameReady   GameState = "ready"
+	GameDeaf    GameState = "deaf" // can be read, but can't receive until it restarts
+	GameFull    GameState = "full" // has taken all the letters one run can
+)
+
 // Status is the service health shown on the phone status line.
 type Status struct {
 	WoWFocused     bool   `json:"wow_focused"`
@@ -86,4 +118,8 @@ type Status struct {
 	LastLogAt      string `json:"last_log_at,omitempty"` // RFC 3339
 	InputAvailable bool   `json:"input_available"`
 	InstancePaused bool   `json:"instance_paused"`
+
+	// Whisperstone reports these instead of the ones above.
+	Game   GameState `json:"game,omitempty"`
+	Locked bool      `json:"locked,omitempty"`
 }

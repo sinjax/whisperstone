@@ -1,4 +1,6 @@
-# deckchat wire protocol
+# Wire protocol
+
+Whisperstone uses DeckChat's connection, sign-in and message format, and its own way of sending: the `act` frame and the results and status under "Whisperstone" below. The phone page speaks only that. `send`, `paste` and DeckChat's status belong to the `deckchat` service.
 
 The phone page and the `deckchat` service talk over one WebSocket at `ws://<deck-lan-ip>:7480/ws`. Every frame is a JSON text message with a `type` field. Go types live in `companion/internal/protocol`.
 
@@ -68,3 +70,27 @@ Pastes `text` into whichever WoW text box has focus (a WeakAura import box, for 
 - `text` may contain newlines, up to 196,608 UTF-8 bytes. After auth, client frames may be up to 2 MiB (enough for a max-size paste with every byte JSON-escaped). Before auth the limit is 8 KiB. Larger frames close with 1009.
 - After Ctrl+V the service waits 750 ms before the next send or paste, so the game has read the clipboard before it changes.
 - `id`, `ts`, staleness, close codes and de-duplication work as for `send`, sharing the same id space.
+
+## Whisperstone
+
+The `whisperstone` program listens on this PC only, at `127.0.0.1:7480`. The phone reaches it by HTTPS over a private network, so its socket is `wss://<host>/ws`. The host in `url` in its settings is accepted as well as local addresses.
+
+`{"type":"act","id":"<client id>","ts":<unix ms>,"kind":"<kind>","to":"<name>","text":"<text>","mac":"<hex>"}`
+
+- `kind` is `SAY`, `YELL`, `PARTY`, `RAID`, `GUILD`, `WHISPER`, `EMOTE` or `CANCEL`.
+- `to` is the player for `WHISPER`, surname included, and the message's `id` for `CANCEL`. Otherwise it is empty.
+- `text` is at most 255 UTF-8 bytes on one line, not starting with `/`. For `EMOTE` it is the game's own name for it, such as `WAVE`.
+- `mac = HMAC(secret, "act|" + nonce + "|" + id + "|" + ts + "|" + kind + "\n" + to + "\n" + text)`.
+- A message goes on after its socket closes. Sending the same `id` again, at any age, follows the first attempt; it is never said twice.
+
+Each message gets one or more `send_result` frames. `held` is not final: the message waits, for up to a minute, for the player to press a gamepad button. `sent` means the game showed it in chat. `not_sent` has one of these reasons:
+
+- `no_game`: the game isn't running, can't be seen, or can't receive.
+- `locked`: the game has locked chat for add-ons.
+- `no_group`, `no_guild`, `no_player`: nobody to send it to.
+- `expired`: no button was pressed in time. `cancelled`: by the phone.
+- `refused`: the game would not send it.
+- `unseen`: handed to the game but never seen in chat. It may have been said.
+- `too_long`, `invalid_text`, `stale`: as above.
+
+`Status` has `game` and, when true, `locked`. `game` is `off`, `waiting` (running, but the add-on can't be seen), `ready`, `deaf` (can be read, but can't receive until it restarts) or `full` (has taken the 300 letters one run can). DeckChat's own status fields are sent too and mean nothing here.
