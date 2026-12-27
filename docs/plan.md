@@ -242,3 +242,10 @@ Rough size: 1,200 to 1,700 new or changed lines plus tests, keeping about 4,000 
   high. `/ws size 1`, `2` or `4` changes it; the program finds the size by itself.
   Tested at all three sizes against the pretend game; not yet seen in the real one.
 - Not tried yet in the real game: guild, raid, emotes, dungeons.
+
+### 2026-12-27, no more console window
+
+- The program had stopped: its console window was closed, which ends it (exit code 0xC000013A), and the
+  task's restart setting did not bring it back. It is now built without a console, writes its own log
+  (the run before is kept as `whisperstone.log.old`), and the task checks every minute that it runs.
+- `tools/program.ps1` updates the program alone, with the game open.

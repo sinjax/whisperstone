@@ -13,7 +13,7 @@ With Go and Node installed, build it, then install with the game closed:
 ```
 cd phone && npm ci && npm run build && cd ..
 cp -r phone/dist/* companion/internal/server/web/
-cd companion && go build -o whisperstone.exe ./cmd/whisperstone && cd ..
+cd companion && go build -o whisperstone.exe ./cmd/whisperstone && go build -ldflags -H=windowsgui -o whisperstonew.exe ./cmd/whisperstone && cd ..
 powershell -ExecutionPolicy Bypass -File tools\install.ps1
 ```
 

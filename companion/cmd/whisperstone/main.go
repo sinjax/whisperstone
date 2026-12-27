@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -119,7 +120,19 @@ func command(args []string) error {
 		}
 		return pair(cfg, dir)
 	case what == "run":
-		return run(cfg, dir, box, game)
+		out := os.Stderr
+		if !test {
+			if out, err = logFile(dir); err != nil {
+				return err
+			}
+			defer out.Close()
+		}
+		log := slog.New(slog.NewTextHandler(out, nil))
+		if err := run(cfg, dir, box, game, log); err != nil {
+			log.Error("stopped", "err", err)
+			return err
+		}
+		return nil
 	}
 	fmt.Print(usage)
 	return nil
@@ -134,10 +147,22 @@ func pair(cfg config, dir string) error {
 	return pairing.WriteLua(filepath.Join(cfg.AddOns, "Whisperstone"), strings.TrimSuffix(cfg.URL, "/")+"/#"+secret.Hex())
 }
 
-func run(cfg config, dir string, box letters.Box, game bridge.Game) error {
+// logFile is where "run" writes, since it has no window. It keeps the run before as well.
+func logFile(dir string) (*os.File, error) {
+	path := filepath.Join(dir, "whisperstone.log")
+	if err := os.Rename(path, path+".old"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err // another copy is running and has it open
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	return f, debug.SetCrashOutput(f, debug.CrashOptions{})
+}
+
+func run(cfg config, dir string, box letters.Box, game bridge.Game, log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if !box.Installed() {
 		return errors.New("the add-on isn't installed")
 	}
