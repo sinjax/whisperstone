@@ -142,7 +142,7 @@ func notSent(r protocol.Reason) protocol.SendResult {
 
 // kinds says which actions take a target.
 var kinds = map[string]bool{"SAY": false, "YELL": false, "PARTY": false, "RAID": false, "GUILD": false,
-	"EMOTE": false, "WHISPER": true, "CANCEL": true}
+	"EMOTE": false, "WHISPER": true, "CHANNEL": true, "CANCEL": true}
 
 func check(a protocol.Action) protocol.Reason {
 	needsTo, ok := kinds[a.Kind]
@@ -152,6 +152,8 @@ func check(a protocol.Action) protocol.Reason {
 	case a.Kind != "CANCEL" && strings.TrimSpace(a.Text) == "":
 		return protocol.ReasonInvalidText
 	case a.Kind == "EMOTE" && strings.Trim(a.Text, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "":
+		return protocol.ReasonInvalidText
+	case a.Kind == "CHANNEL" && (len(a.To) != 1 || a.To[0] < '1' || a.To[0] > '9'):
 		return protocol.ReasonInvalidText
 	case strings.HasPrefix(a.Text, "/"): // would be said out loud, not obeyed
 		return protocol.ReasonInvalidText
@@ -182,6 +184,7 @@ var states = map[string]struct {
 	"locked":    {notSent(protocol.ReasonLocked), true},
 	"nogroup":   {notSent(protocol.ReasonNoGroup), true},
 	"noguild":   {notSent(protocol.ReasonNoGuild), true},
+	"nochannel": {notSent(protocol.ReasonNoChannel), true},
 	"noplayer":  {notSent(protocol.ReasonNoPlayer), true},
 	"expired":   {notSent(protocol.ReasonExpired), true},
 	"cancelled": {notSent(protocol.ReasonCancelled), true},
@@ -292,8 +295,9 @@ func (b *Bridge) record(r strip.Record) {
 		if len(p) != 4 {
 			return
 		}
+		channel, name, _ := strings.Cut(p[0], ":")
 		b.opts.Publish(protocol.Message{Time: time.Now().Format("01/02 15:04:05.000"),
-			Channel: protocol.Channel(p[0]), Outgoing: p[1] == "1", Sender: p[2], Text: p[3]})
+			Channel: protocol.Channel(channel), ChannelName: name, Outgoing: p[1] == "1", Sender: p[2], Text: p[3]})
 	case "R":
 		id, word, _ := strings.Cut(r.Rest, "|")
 		b.mu.Lock()

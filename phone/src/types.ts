@@ -34,7 +34,7 @@ export interface Status {
   locked?: boolean;
 }
 
-export type Kind = 'SAY' | 'YELL' | 'WHISPER' | 'PARTY' | 'RAID' | 'GUILD' | 'EMOTE' | 'CANCEL';
+export type Kind = 'SAY' | 'YELL' | 'WHISPER' | 'PARTY' | 'RAID' | 'GUILD' | 'CHANNEL' | 'EMOTE' | 'CANCEL';
 
 /** One thing to do in the game. */
 export interface Action {

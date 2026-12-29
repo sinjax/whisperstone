@@ -1,7 +1,7 @@
 -- Chat both ways. What the game shows becomes records on the strip; what the phone
 -- writes arrives in letters and is sent from here.
 --
--- Whisper, party, guild and raid need no key press. Say and yell do, so they are held
+-- Whisper, party, guild and raid need no key press. Say, yell and General do, so they are held
 -- until the player next presses a gamepad button (measured: docs/plan.md, Results).
 -- The press still does its normal job.
 local _, ns = ...
@@ -57,9 +57,9 @@ end
 
 -- The first message of this kind still waiting for its echo is the one it belongs to:
 -- the game keeps them in order, and may change the text (links, filtered words).
-local function echoed(kind)
+local function echoed(kind, to)
 	for i, item in ipairs(sent) do
-		if item.kind == kind then
+		if item.kind == kind and (not to or item.to == to) then
 			table.remove(sent, i)
 			report(item, "seen")
 			return
@@ -78,6 +78,14 @@ for event, channel in pairs(CHANNELS) do
 		ns.Record("M", channel, out and "1" or "0", (plain(sender or ""):gsub("|", "/")), plain(text))
 	end)
 end
+
+-- General and the like: only our own lines. Everybody else's would keep the strip thick.
+ns.On("CHAT_MSG_CHANNEL", function(text, sender, _, name, _, _, _, index, _, _, _, guid)
+	if not ns.db.active or not mine(guid) then return end
+	echoed("CHANNEL", tostring(index))
+	if ns.Sealed(text) or ns.Sealed(sender) or type(text) ~= "string" then return end
+	ns.Record("M", "channel:" .. plain(name or ""):gsub("|", "/"), "0", (plain(sender or ""):gsub("|", "/")), plain(text))
+end)
 
 -- "No player named ..." is the answer to a whisper that found nobody. It names them in
 -- its own way, so any such line while a whisper is out belongs to the oldest one.
@@ -115,6 +123,7 @@ end
 local function send(item, pressed)
 	if ns.Lockdown() then return report(item, "locked") end
 	local kind = item.kind
+	local target
 	if kind == "PARTY" then
 		if not IsInGroup() then return report(item, "nogroup") end
 		if LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then kind = "INSTANCE_CHAT" end
@@ -122,6 +131,11 @@ local function send(item, pressed)
 		return report(item, "nogroup")
 	elseif kind == "GUILD" and not IsInGuild() then
 		return report(item, "noguild")
+	elseif kind == "CHANNEL" then
+		target = tonumber(item.to)
+		if not target or (GetChannelName(target) or 0) == 0 then return report(item, "nochannel") end
+	elseif kind == "WHISPER" then
+		target = fullName(item.to)
 	end
 	item.at = GetTime()
 	table.insert(sent, item) -- first: the echo can come before the call returns
@@ -130,7 +144,7 @@ local function send(item, pressed)
 	if kind == "EMOTE" then
 		ok = pcall(C_ChatInfo.PerformEmote, item.text)
 	else
-		ok = pcall(C_ChatInfo.SendChatMessage, item.text, kind, nil, kind == "WHISPER" and fullName(item.to) or nil)
+		ok = pcall(C_ChatInfo.SendChatMessage, item.text, kind, nil, target)
 	end
 	sending = nil
 	if ok and not item.blocked then return end
@@ -147,8 +161,9 @@ end
 ns.On("ADDON_ACTION_BLOCKED", blocked)
 ns.On("ADDON_ACTION_FORBIDDEN", blocked)
 
-local NEEDS_PRESS = { SAY = true, YELL = true }
-local KINDS = { SAY = true, YELL = true, WHISPER = true, PARTY = true, RAID = true, GUILD = true, EMOTE = true }
+local NEEDS_PRESS = { SAY = true, YELL = true, CHANNEL = true }
+local KINDS = { SAY = true, YELL = true, WHISPER = true, PARTY = true, RAID = true, GUILD = true, EMOTE = true,
+	CHANNEL = true }
 
 -- One letter: a line per message, "id<tab>kind<tab>to<tab>text".
 function ns.Chat.Deliver(text)

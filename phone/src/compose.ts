@@ -16,6 +16,7 @@ export const REASON_COPY: Record<string, string> = {
   no_game: "the game isn't connected",
   locked: 'the game has locked chat here',
   no_group: "you're not in a group",
+  no_channel: "you're not in General here",
   no_guild: "you're not in a guild",
   no_player: 'nobody by that name is online',
   expired: 'no button was pressed in time',
@@ -29,18 +30,21 @@ export const REASON_COPY: Record<string, string> = {
 type ChatKind = Exclude<Kind, 'EMOTE' | 'CANCEL'>;
 const CHANNELS: { kind: ChatKind; label: string; channel: Channel }[] = [
   { kind: 'SAY', label: 'Say', channel: 'say' },
+  { kind: 'CHANNEL', label: 'General', channel: 'channel' },
   { kind: 'PARTY', label: 'Party', channel: 'party' },
   { kind: 'WHISPER', label: 'Whisper', channel: 'whisper' },
   { kind: 'GUILD', label: 'Guild', channel: 'guild' },
   { kind: 'RAID', label: 'Raid', channel: 'raid' },
   { kind: 'YELL', label: 'Yell', channel: 'yell' },
 ];
+/** General is /1 in the game. */
+const GENERAL = '1';
 const channelOf = (kind: ChatKind) => CHANNELS.find((c) => c.kind === kind)!;
 
 /** The game's own commands for picking a channel, for hands that type them anyway. */
 const COMMANDS: Record<string, ChatKind> = {
   s: 'SAY', say: 'SAY', y: 'YELL', yell: 'YELL', p: 'PARTY', party: 'PARTY', g: 'GUILD', guild: 'GUILD',
-  ra: 'RAID', raid: 'RAID', w: 'WHISPER', whisper: 'WHISPER', t: 'WHISPER', tell: 'WHISPER', r: 'WHISPER', reply: 'WHISPER',
+  '1': 'CHANNEL', general: 'CHANNEL', ra: 'RAID', raid: 'RAID', w: 'WHISPER', whisper: 'WHISPER', t: 'WHISPER', tell: 'WHISPER', r: 'WHISPER', reply: 'WHISPER',
 };
 const NEWLINES = /\r\n|[\r\n\u2028\u2029\u0085]/g;
 /** Show the byte count only when the end is near. */
@@ -216,6 +220,7 @@ export class Compose {
   }
 
   private target(): string {
+    if (this.kind === 'CHANNEL') return GENERAL;
     return this.kind === 'WHISPER' ? this.to.value.trim() : '';
   }
 
@@ -264,7 +269,7 @@ export class Compose {
   private onInput(): void {
     const value = this.textarea.value.replace(NEWLINES, ' ');
     if (value !== this.textarea.value) this.textarea.value = value;
-    const command = /^\/([a-z]+) (.*)$/i.exec(value);
+    const command = /^\/([a-z0-9]+) (.*)$/i.exec(value);
     const kind = command && COMMANDS[command[1].toLowerCase()];
     if (command && kind) {
       this.textarea.value = command[2];

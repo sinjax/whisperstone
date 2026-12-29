@@ -19,6 +19,7 @@ function Frame.RegisterEvent(f, event) f.events[event] = true end
 function Frame.SetFrameStrata(f, strata) f.strata = strata end
 function Frame.Show(f) f.shown = true end
 function Frame.Hide(f) f.shown = false end
+function Frame.IsShown(f) return f.shown end
 function Frame.SetShown(f, on) f.shown = on and true or false end
 function Frame.SetPoint(f, _, _, _, x, y) f.x, f.y = x, y end
 function Frame.SetSize(f, width) f.width = width end
@@ -52,6 +53,8 @@ IsInGroup = function(category) return G.group and category == nil end
 IsInRaid = function() return false end
 IsInGuild = function() return true end
 LE_PARTY_CATEGORY_INSTANCE = 2
+GetChannelName = function(n) return n == 1 and 1 or 0, "General - Test Woods" end
+AddonCompartmentFrame = { RegisterAddon = function(_, entry) G.menu = entry end }
 UISpecialFrames = {}
 UnitGUID = function() return "me" end
 StopSound = function() end
@@ -96,19 +99,22 @@ function G.Fire(event, ...)
 end
 
 -- Who says what is in G.said as "KIND target: text". Echoes come a moment later.
-local function show(line, event, text, sender, guid)
+local function show(line, event, text, sender, guid, channel, index)
 	table.insert(G.said, line)
 	C_Timer.After(0.1, function()
 		if G.lockdown then text, sender, guid = SEALED, SEALED, SEALED end
-		G.Fire(event, text, sender, "", "", "", "", 0, 0, "", 0, 0, guid)
+		G.Fire(event, text, sender, "", channel or "", "", "", 0, index or 0, "", 0, 0, guid)
 	end)
 end
 
 C_ChatInfo = { InChatMessagingLockdown = function() return G.lockdown end }
 function C_ChatInfo.SendChatMessage(text, kind, _, target)
 	assert(#text <= 255)
-	if G.lockdown or (kind == "SAY" and not G.hardware) then
+	if G.lockdown or ((kind == "SAY" or kind == "CHANNEL") and not G.hardware) then
 		return G.Fire("ADDON_ACTION_BLOCKED", "Whisperstone", "SendChatMessage")
+	elseif kind == "CHANNEL" then
+		return show("CHANNEL " .. target .. ": " .. text, "CHAT_MSG_CHANNEL", text, "Test_Person", "me",
+			target .. ". General - Test Woods", target)
 	elseif kind ~= "WHISPER" then
 		return show(kind .. ": " .. text, "CHAT_MSG_" .. kind, text, "Test_Person", "me")
 	elseif target ~= G.online then

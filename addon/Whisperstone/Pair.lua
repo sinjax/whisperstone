@@ -1,4 +1,4 @@
--- /ws pair: the code a phone scans once. The program on the PC writes it into
+-- /ws pair, or Whisperstone in the add-on menu by the minimap: the code a phone scans once. The program on the PC writes it into
 -- Pairing.lua. After DeckChat's PairFrame.lua (MIT).
 local _, ns = ...
 
@@ -52,3 +52,20 @@ function ns.Pair()
 	frame = frame or build()
 	frame:Show()
 end
+
+-- A second click puts the code away. Wanting a phone means wanting the connection too.
+ns.On("PLAYER_LOGIN", function()
+	if not (AddonCompartmentFrame and AddonCompartmentFrame.RegisterAddon) then return end
+	AddonCompartmentFrame:RegisterAddon({
+		text = "Whisperstone: pair a phone",
+		icon = "Interface\\Icons\\INV_Misc_Note_01",
+		func = function()
+			if frame and frame:IsShown() then return frame:Hide() end
+			if not ns.db.active then
+				ns.db.auto = true
+				ns.Letters.Start()
+			end
+			ns.Pair()
+		end,
+	})
+end)

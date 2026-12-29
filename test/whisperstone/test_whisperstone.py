@@ -249,6 +249,23 @@ class Whisperstone(unittest.TestCase):
         self.game.fake.PadButton()
         self.assertEqual(self.game.said, ["SAY: one"])
 
+    def test_general_waits_for_a_button_and_only_our_lines_come_back(self):
+        self.start()
+        self.game.fake.Fire("CHAT_MSG_CHANNEL", "WTS", "Other_Person", "", "1. General - Test Woods", "", "", 0, 1, "", 0, 0, "them")
+        hello = self.phone.act("CHANNEL", "hello", to="1")
+        self.result(hello, "held")
+        self.game.fake.PadButton()
+        self.result(hello, "held", "sent")
+        self.assertEqual(self.game.said, ["CHANNEL 1: hello"])
+        self.until(lambda: self.phone.messages)
+        self.assertEqual([(m["channel"], m["channel_name"], m["text"]) for m in self.phone.messages],
+                         [("channel", "1. General - Test Woods", "hello")])
+        away = self.phone.act("CHANNEL", "x", to="2")
+        self.result(away, "held")
+        self.game.fake.PadButton()
+        self.result(away, "held", "no_channel")
+        self.result(self.phone.act("CHANNEL", "x", to="12"), "invalid_text")
+
     def test_an_emote_the_game_blocks_waits_for_a_button(self):
         self.start()
         self.game.fake.emotePress = True
@@ -358,6 +375,12 @@ class Whisperstone(unittest.TestCase):
         self.game.slash("pair")
         self.assertIsNotNone(self.game.lua.globals().WhisperstonePairFrame)
         self.assertIsNone(self.game.lua.globals().DeckChatPairing)
+        code = self.game.lua.globals().WhisperstonePairFrame
+        self.game.fake.menu.func()
+        self.assertFalse(code.shown)
+        self.game.fake.menu.func()  # the menu by the minimap also connects
+        self.assertTrue(code.shown)
+        self.until(lambda: "Connected." in self.game.prints)
         self.command("unpair")
         with self.assertRaises(ConnectionClosed) as gone:  # the old phone is put out
             self.until(lambda: False, 10)

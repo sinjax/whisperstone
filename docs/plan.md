@@ -249,3 +249,12 @@ Rough size: 1,200 to 1,700 new or changed lines plus tests, keeping about 4,000 
   task's restart setting did not bring it back. It is now built without a console, writes its own log
   (the run before is kept as `whisperstone.log.old`), and the task checks every minute that it runs.
 - `tools/program.ps1` updates the program alone, with the game open.
+
+### 2026-12-29, General and a pairing button
+
+- **General (`/1`)** can be written to from the phone. It is held for a button press like `/say`: the game is
+  known to ask that for numbered channels, though it was not measured in this version. Only our own
+  lines come back to the phone; everybody else's would keep the strip thick.
+- **"Whisperstone: pair a phone"** is in the game's own add-on menu by the minimap. It shows or hides the
+  code, and connects if `/ws start` was never typed.
+- Tested against the pretend game (13 of 13), not yet in the real one.

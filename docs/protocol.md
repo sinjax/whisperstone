@@ -77,8 +77,8 @@ The `whisperstone` program listens on this PC only, at `127.0.0.1:7480`. The pho
 
 `{"type":"act","id":"<client id>","ts":<unix ms>,"kind":"<kind>","to":"<name>","text":"<text>","mac":"<hex>"}`
 
-- `kind` is `SAY`, `YELL`, `PARTY`, `RAID`, `GUILD`, `WHISPER`, `EMOTE` or `CANCEL`.
-- `to` is the player for `WHISPER`, surname included, and the message's `id` for `CANCEL`. Otherwise it is empty.
+- `kind` is `SAY`, `YELL`, `PARTY`, `RAID`, `GUILD`, `WHISPER`, `CHANNEL`, `EMOTE` or `CANCEL`.
+- `to` is the player for `WHISPER`, surname included, the number (`1` to `9`; General is `1`) for `CHANNEL`, and the message's `id` for `CANCEL`. Otherwise it is empty.
 - `text` is at most 255 UTF-8 bytes on one line, not starting with `/`. For `EMOTE` it is the game's own name for it, such as `WAVE`.
 - `mac = HMAC(secret, "act|" + nonce + "|" + id + "|" + ts + "|" + kind + "\n" + to + "\n" + text)`.
 - A message goes on after its socket closes. Sending the same `id` again, at any age, follows the first attempt; it is never said twice.
@@ -87,7 +87,7 @@ Each message gets one or more `send_result` frames. `held` is not final: the mes
 
 - `no_game`: the game isn't running, can't be seen, or can't receive.
 - `locked`: the game has locked chat for add-ons.
-- `no_group`, `no_guild`, `no_player`: nobody to send it to.
+- `no_group`, `no_guild`, `no_channel`, `no_player`: nobody to send it to.
 - `expired`: no button was pressed in time. `cancelled`: by the phone.
 - `refused`: the game would not send it.
 - `unseen`: handed to the game but never seen in chat. It may have been said.

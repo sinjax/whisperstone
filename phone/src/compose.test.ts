@@ -36,6 +36,19 @@ describe('sending', () => {
     expect(rows()).toHaveLength(0);
   });
 
+  it('General goes to channel 1, by its button or by /1', () => {
+    compose.chips.CHANNEL.click();
+    type('anyone for the crypt?');
+    compose.sendButton.click();
+    compose.chips.SAY.click();
+    type('/1 still looking');
+    compose.sendButton.click();
+    expect(sent).toEqual([
+      { kind: 'CHANNEL', to: '1', text: 'anyone for the crypt?' },
+      { kind: 'CHANNEL', to: '1', text: 'still looking' },
+    ]);
+  });
+
   it('Enter sends, but not while a keyboard is composing a word', () => {
     type('hi');
     compose.textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }));

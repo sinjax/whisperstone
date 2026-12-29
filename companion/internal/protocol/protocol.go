@@ -56,9 +56,10 @@ const (
 	ReasonStale            Reason = "stale"
 
 	// Whisperstone's, from the add-on itself.
-	ReasonNoGame    Reason = "no_game"  // the game isn't running, or can't be seen
-	ReasonLocked    Reason = "locked"   // the game has locked chat for add-ons
-	ReasonNoGroup   Reason = "no_group" // not in a party or raid
+	ReasonNoGame    Reason = "no_game"    // the game isn't running, or can't be seen
+	ReasonLocked    Reason = "locked"     // the game has locked chat for add-ons
+	ReasonNoChannel Reason = "no_channel" // not in that numbered channel
+	ReasonNoGroup   Reason = "no_group"   // not in a party or raid
 	ReasonNoGuild   Reason = "no_guild"
 	ReasonNoPlayer  Reason = "no_player" // nobody of that name is online
 	ReasonExpired   Reason = "expired"   // no button was pressed in time
@@ -94,7 +95,7 @@ type SendResult struct {
 
 // Action is one thing to do in the game, from the phone.
 type Action struct {
-	Kind string // SAY, YELL, WHISPER, PARTY, RAID, GUILD, EMOTE or CANCEL
+	Kind string // SAY, YELL, WHISPER, PARTY, RAID, GUILD, CHANNEL, EMOTE or CANCEL
 	To   string // the player to whisper, or the id to cancel
 	Text string // the message, or the emote's name in the game
 	Late bool   // too old to start now; still good for asking what became of its id
