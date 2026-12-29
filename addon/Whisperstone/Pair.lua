@@ -1,4 +1,4 @@
--- /ws pair, or Whisperstone in the add-on menu by the minimap: the code a phone scans once. The program on the PC writes it into
+-- /ws pair, the round button on the minimap, or the add-on menu beside it: the code a phone scans once. The program on the PC writes it into
 -- Pairing.lua. After DeckChat's PairFrame.lua (MIT).
 local _, ns = ...
 
@@ -54,18 +54,66 @@ function ns.Pair()
 end
 
 -- A second click puts the code away. Wanting a phone means wanting the connection too.
-ns.On("PLAYER_LOGIN", function()
-	if not (AddonCompartmentFrame and AddonCompartmentFrame.RegisterAddon) then return end
-	AddonCompartmentFrame:RegisterAddon({
-		text = "Whisperstone: pair a phone",
-		icon = "Interface\\Icons\\INV_Misc_Note_01",
-		func = function()
-			if frame and frame:IsShown() then return frame:Hide() end
-			if not ns.db.active then
-				ns.db.auto = true
-				ns.Letters.Start()
-			end
-			ns.Pair()
-		end,
-	})
+local function toggle()
+	if frame and frame:IsShown() then return frame:Hide() end
+	if not ns.db.active then
+		ns.db.auto = true
+		ns.Letters.Start()
+	end
+	ns.Pair()
+end
+
+local ICON = "Interface\\Icons\\INV_Misc_Note_01"
+local ANGLE = 180 -- where on the minimap's edge, in degrees, until the player drags it
+
+local function minimapButton()
+	local button = CreateFrame("Button", "WhisperstoneMinimapButton", Minimap)
+	button:SetSize(31, 31)
+	button:SetFrameStrata("MEDIUM")
+	button:SetFrameLevel(8)
+	button:RegisterForClicks("AnyUp")
+	button:RegisterForDrag("LeftButton")
+	button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+	local icon = button:CreateTexture(nil, "ARTWORK")
+	icon:SetTexture(ICON)
+	icon:SetTexCoord(0.05, 0.95, 0.05, 0.95)
+	icon:SetSize(17, 17)
+	icon:SetPoint("TOPLEFT", button, "TOPLEFT", 7, -6)
+	local ring = button:CreateTexture(nil, "OVERLAY")
+	ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+	ring:SetSize(53, 53)
+	ring:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
+
+	local function place()
+		local angle = math.rad(ns.db.angle or ANGLE)
+		button:SetPoint("CENTER", Minimap, "CENTER",
+			math.cos(angle) * (Minimap:GetWidth() / 2 + 5), math.sin(angle) * (Minimap:GetHeight() / 2 + 5))
+	end
+	place()
+	button:SetScript("OnClick", toggle)
+	button:SetScript("OnDragStart", function()
+		button:SetScript("OnUpdate", function()
+			local x, y = GetCursorPosition()
+			local mx, my = Minimap:GetCenter()
+			local scale = Minimap:GetEffectiveScale()
+			ns.db.angle = math.deg(math.atan2(y / scale - my, x / scale - mx))
+			place()
+		end)
+	end)
+	button:SetScript("OnDragStop", function() button:SetScript("OnUpdate", nil) end)
+	button:SetScript("OnEnter", function()
+		GameTooltip:SetOwner(button, "ANCHOR_LEFT")
+		GameTooltip:SetText("Whisperstone")
+		GameTooltip:AddLine("Click to pair a phone. Drag to move.", 1, 1, 1)
+		GameTooltip:Show()
+	end)
+	button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
+ns.On("ADDON_LOADED", function(name)
+	if name ~= "Whisperstone" then return end
+	if Minimap then minimapButton() end
+	if AddonCompartmentFrame and AddonCompartmentFrame.RegisterAddon then
+		AddonCompartmentFrame:RegisterAddon({ text = "Whisperstone: pair a phone", icon = ICON, func = toggle })
+	end
 end)

@@ -55,6 +55,12 @@ IsInGuild = function() return true end
 LE_PARTY_CATEGORY_INSTANCE = 2
 GetChannelName = function(n) return n == 1 and 1 or 0, "General - Test Woods" end
 AddonCompartmentFrame = { RegisterAddon = function(_, entry) G.menu = entry end }
+Minimap = object("Frame")
+Minimap.GetWidth = function() return 200 end
+Minimap.GetHeight = Minimap.GetWidth
+Minimap.GetCenter = function() return 900, 700 end
+Minimap.GetEffectiveScale = function() return 1 end
+GetCursorPosition = function() return 900, 800 end
 UISpecialFrames = {}
 UnitGUID = function() return "me" end
 StopSound = function() end

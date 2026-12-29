@@ -258,3 +258,6 @@ Rough size: 1,200 to 1,700 new or changed lines plus tests, keeping about 4,000 
 - **"Whisperstone: pair a phone"** is in the game's own add-on menu by the minimap. It shows or hides the
   code, and connects if `/ws start` was never typed.
 - Tested against the pretend game (13 of 13), not yet in the real one.
+
+Later the same day: the menu entry was not found in the real game, only another add-on's round button on the
+minimap. Whisperstone now has a round button of its own there too, which can be dragged round the edge.

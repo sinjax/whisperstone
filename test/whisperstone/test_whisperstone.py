@@ -376,7 +376,13 @@ class Whisperstone(unittest.TestCase):
         self.assertIsNotNone(self.game.lua.globals().WhisperstonePairFrame)
         self.assertIsNone(self.game.lua.globals().DeckChatPairing)
         code = self.game.lua.globals().WhisperstonePairFrame
-        self.game.fake.menu.func()
+        button = self.game.lua.globals().WhisperstoneMinimapButton
+        self.assertEqual(round(button.x), -105)
+        button.scripts.OnDragStart()
+        button.scripts.OnUpdate()
+        button.scripts.OnDragStop()
+        self.assertEqual((round(button.x), round(button.y), button.scripts.OnUpdate), (0, 105, None))
+        button.scripts.OnClick()
         self.assertFalse(code.shown)
         self.game.fake.menu.func()  # the menu by the minimap also connects
         self.assertTrue(code.shown)
